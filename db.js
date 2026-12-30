@@ -38,6 +38,7 @@ class ErgonsDB {
     this.publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY || '';
     this.apiKey = this.secretKey || this.publishableKey;
     this.mode = 'local_fallback'; // 'supabase' | 'local_fallback'
+    this.rlsBlocked = false;
     this.statusMessage = 'Using local data/store.json';
   }
 
@@ -123,9 +124,13 @@ class ErgonsDB {
         store.participants = mapped;
       } else if (store.participants && Object.keys(store.participants).length > 0) {
         // Push local participants to empty Supabase table in parallel
-        await Promise.all(
+        const seedRes = await Promise.all(
           Object.values(store.participants).map((p) => this.upsertParticipantForced(p))
         );
+        const failed = seedRes.find((r) => r && !r.ok);
+        if (failed && String(failed.error || '').includes('row-level security')) {
+          this.rlsBlocked = true;
+        }
       }
 
       if (Array.isArray(visRes.data)) {
@@ -186,8 +191,10 @@ class ErgonsDB {
       }
 
       this.mode = 'supabase';
-      this.statusMessage = 'Connected to Supabase PostgreSQL';
-      console.log('[DB] Connected to Supabase PostgreSQL');
+      this.statusMessage = this.rlsBlocked
+        ? 'Supabase RLS blocking writes — add SUPABASE_SECRET_KEY (sb_secret_...) to .env / Vercel Env Vars'
+        : 'Connected to Supabase PostgreSQL';
+      console.log('[DB]', this.statusMessage);
       return this.getStatus();
     } catch (err) {
       this.mode = 'local_fallback';
@@ -241,10 +248,18 @@ class ErgonsDB {
         await Promise.all(defaultLevels.map((lvl) => this.upsertLevelForced(lvl)));
       }
       if (Array.isArray(partCheckRes.data) && partCheckRes.data.length === 0 && store.participants) {
-        await Promise.all(Object.values(store.participants).map((p) => this.upsertParticipantForced(p)));
+        const seedRes = await Promise.all(
+          Object.values(store.participants).map((p) => this.upsertParticipantForced(p))
+        );
+        const failed = seedRes.find((r) => r && !r.ok);
+        if (failed && String(failed.error || '').includes('row-level security')) {
+          this.rlsBlocked = true;
+        }
       }
       this.mode = 'supabase';
-      this.statusMessage = 'Connected to Supabase PostgreSQL';
+      this.statusMessage = this.rlsBlocked
+        ? 'Supabase RLS blocking writes — add SUPABASE_SECRET_KEY (sb_secret_...) to .env / Vercel Env Vars'
+        : 'Connected to Supabase PostgreSQL';
       return this.getStatus();
     } catch (err) {
       this.mode = 'local_fallback';
@@ -258,7 +273,8 @@ class ErgonsDB {
     return {
       mode: this.mode,
       message: this.statusMessage,
-      hasSecretKey: Boolean(this.secretKey)
+      hasSecretKey: Boolean(this.secretKey),
+      rlsBlocked: Boolean(this.rlsBlocked)
     };
   }
 

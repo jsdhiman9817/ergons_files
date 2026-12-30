@@ -243,7 +243,11 @@
 
   function renderDbStatus(dbStatus) {
     if (!dbBadge || !dbStatus) return;
-    if (dbStatus.mode === 'supabase') {
+    if (dbStatus.mode === 'supabase' && dbStatus.rlsBlocked) {
+      dbBadge.className = 'pill offline';
+      dbBadge.textContent = 'DB: Need SUPABASE_SECRET_KEY';
+      dbBadge.title = dbStatus.message || 'RLS is blocking writes without SUPABASE_SECRET_KEY';
+    } else if (dbStatus.mode === 'supabase') {
       dbBadge.className = 'pill live';
       dbBadge.textContent = 'DB: Supabase Live';
       dbBadge.title = dbStatus.message || 'Connected to Supabase';
