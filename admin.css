@@ -1,0 +1,362 @@
+/* The Ergons Files — /admin Organizer Command Desk */
+:root {
+  --bg: #17120d;
+  --panel: #f3efe3;
+  --panel-alt: #e9e0c6;
+  --manila: #cfb56a;
+  --ink: #201a11;
+  --muted: #5f5547;
+  --rule: #8b816e;
+  --red: #9b1c12;
+  --green: #166534;
+  --amber: #92400e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at 30% 10%, #2c1b0e, #120b06 75%);
+  color: var(--ink);
+  font: 15px/1.5 'Zilla Slab', Georgia, serif;
+}
+
+h1, h2, h3 {
+  font-family: 'Special Elite', monospace;
+  font-weight: 400;
+  margin: 0;
+}
+
+.admin-login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.login-card {
+  width: min(420px, 100%);
+  background: var(--panel);
+  border: 2px solid var(--manila);
+  border-radius: 12px;
+  padding: 28px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: center;
+}
+
+.logo-seal {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #272233, #110e17 85%);
+  padding: 8px;
+  border: 2px solid var(--manila);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.logo-seal img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.admin-shell {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 20px 18px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.topbar {
+  background: var(--panel);
+  border: 2px solid var(--manila);
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand .logo-seal {
+  width: 52px;
+  height: 52px;
+  margin: 0;
+}
+
+.kicker {
+  font: 11px/1 'Special Elite', monospace;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.state-badge {
+  padding: 7px 14px;
+  border-radius: 999px;
+  font: 13px/1 'Special Elite', monospace;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  border: 1.5px solid currentColor;
+}
+
+.state-badge.not_started {
+  color: var(--amber);
+  background: #fef3c7;
+}
+
+.state-badge.started {
+  color: var(--green);
+  background: #dcfce7;
+}
+
+.state-badge.closed {
+  color: var(--red);
+  background: #fee2e2;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  background: #231c12;
+  color: #fffdf6;
+  font: 14px 'Special Elite', monospace;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn:hover {
+  filter: brightness(1.12);
+}
+
+.btn-start {
+  background: #166534;
+  border-color: #14532d;
+}
+
+.btn-pause {
+  background: #92400e;
+  border-color: #78350f;
+}
+
+.btn-close {
+  background: #9b1c12;
+  border-color: #7f1d1d;
+}
+
+.btn-light {
+  background: #efe6cc;
+  color: var(--ink);
+  border-color: var(--rule);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+
+.stat-card {
+  background: var(--panel);
+  border: 1px solid var(--manila);
+  border-radius: 10px;
+  padding: 16px 18px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
+.stat-card .num {
+  font: 36px/1.1 'Special Elite', monospace;
+  margin-top: 6px;
+  color: var(--ink);
+}
+
+.stat-card.live .num {
+  color: var(--green);
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--manila);
+  border-radius: 12px;
+  padding: 18px 20px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+input[type='text'],
+input[type='password'],
+select {
+  min-height: 38px;
+  padding: 6px 11px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: #fffdf6;
+  color: var(--ink);
+  font: 14px 'Special Elite', monospace;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  max-height: 400px;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #fffdf6;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+th, td {
+  border-bottom: 1px solid #e2dac4;
+  padding: 9px 11px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: var(--panel-alt);
+  font-family: 'Special Elite', monospace;
+  z-index: 1;
+}
+
+.pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 11px/1 'Special Elite', monospace;
+}
+
+.pill.live {
+  background: #dcfce7;
+  color: var(--green);
+  border: 1px solid #86efac;
+}
+
+.pill.offline {
+  background: #f3f4f6;
+  color: #4b5563;
+  border: 1px solid #d1d5db;
+}
+
+.submissions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sub-card {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #fffdf6;
+  padding: 14px 16px;
+}
+
+.sub-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #cfc5aa;
+}
+
+.sub-answers {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qa-item {
+  background: #f8f4e8;
+  border-left: 3px solid var(--manila);
+  padding: 8px 11px;
+  border-radius: 0 5px 5px 0;
+}
+
+.qa-item b {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+
+.qa-item pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: 14px/1.4 'Special Elite', monospace;
+  color: var(--ink);
+}
+
+.empty-note {
+  padding: 20px;
+  text-align: center;
+  color: var(--muted);
+  font-family: 'Special Elite', monospace;
+}
+
+.err {
+  color: var(--red);
+  font-weight: 700;
+}

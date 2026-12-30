@@ -1,0 +1,14 @@
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Runtime database fallback & PII records
+data/
+*.tmp
+*.log
+
+# Dependencies & OS artifacts
+node_modules/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,9 @@
+{
+  "name": "the-ergons-files",
+  "version": "1.0.0",
+  "description": "The Ergons Files interactive cybersecurity mystery with /admin live console",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

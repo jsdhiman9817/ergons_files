@@ -1,0 +1,1221 @@
+/**
+ * The Ergons Files — Event Server & /admin Backend
+ * Zero-dependency Node.js HTTP server providing:
+ *   - Server-side gating of level-1.html .. level-5.html (no level HTML/proofs served before start + ID verify)
+ *   - Participant ID registry, verification (/api/verify-id), and certificate name update (/api/participant/save-name)
+ *   - Real-time SSE live visitor counter & visitor history (data/store.json)
+ *   - Event state gating: 'not_started' | 'started' | 'closed'
+ *   - Persistent participant answer submissions
+ */
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const zlib = require('zlib');
+const ErgonsDB = require('./db');
+const DEFAULT_LEVELS = require('./levels-seed');
+
+const ROOT_DIR = __dirname;
+const db = new ErgonsDB(ROOT_DIR);
+
+const PORT = parseInt(process.env.PORT || '4173', 10);
+const HOST = process.env.HOST || '127.0.0.1';
+const ADMIN_KEY = process.env.ADMIN_KEY || '';
+if (!ADMIN_KEY || ADMIN_KEY.length < 8) {
+  console.error('[SECURITY] Fatal: ADMIN_KEY must be set in .env (min 8 chars).');
+  process.exit(1);
+}
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+const DATA_DIR = path.join(ROOT_DIR, 'data');
+const STORE_PATH = path.join(DATA_DIR, 'store.json');
+const CASE_DEADLINE = '2027-01-10T23:59:00+05:30';
+const CASE_DEADLINE_MS = new Date(CASE_DEADLINE).getTime();
+
+const PUBLIC_ASSETS = new Map([
+  ['/index.html', { rel: 'index.html', mime: 'text/html; charset=utf-8', isHtml: true }],
+  ['/styles.css', { rel: 'styles.css', mime: 'text/css; charset=utf-8', isHtml: false }],
+  ['/admin.html', { rel: 'admin.html', mime: 'text/html; charset=utf-8', isHtml: true }],
+  ['/admin.css', { rel: 'admin.css', mime: 'text/css; charset=utf-8', isHtml: false }],
+  ['/admin.js', { rel: 'admin.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/app.js', { rel: 'app.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/audio.js', { rel: 'audio.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/guard.js', { rel: 'guard.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/textures.js', { rel: 'textures.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/assets/ergons-logo.png', { rel: path.join('assets', 'ergons-logo.png'), mime: 'image/png', isHtml: false }]
+]);
+const GATED_LEVEL_SHELL = { rel: 'level.html', mime: 'text/html; charset=utf-8', isHtml: true };
+const assetCache = new Map();
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+};
+
+const revokedAdminJtis = new Set();
+const rateBuckets = new Map();
+
+const SEED_PARTICIPANTS = {
+  'ERG-2026-001': {
+    investigationId: 'ERG-2026-001',
+    name: 'Aarav Sharma',
+    mobile: '+91 98765 43210',
+    email: 'aarav.sharma@college.edu',
+    college: 'Delhi Technological University',
+    verified: false,
+    nameUpdatedAt: null,
+    unlockedLevel: 1,
+    completedLevels: []
+  },
+  'ERG-2026-002': {
+    investigationId: 'ERG-2026-002',
+    name: 'Riya Verma',
+    mobile: '+91 91234 56789',
+    email: 'riya.verma@college.edu',
+    college: 'NSUT Delhi',
+    verified: false,
+    nameUpdatedAt: null,
+    unlockedLevel: 1,
+    completedLevels: []
+  },
+  'ERG-2026-003': {
+    investigationId: 'ERG-2026-003',
+    name: 'Kabir Mehta',
+    mobile: '+91 99887 76655',
+    email: 'kabir.mehta@college.edu',
+    college: 'IIIT Delhi',
+    verified: false,
+    nameUpdatedAt: null,
+    unlockedLevel: 1,
+    completedLevels: []
+  }
+};
+
+let store = {
+  eventState: 'not_started', // 'not_started' | 'started' | 'closed'
+  updatedAt: new Date().toISOString(),
+  participants: {}, // UPPERCASE_ID -> { investigationId, name, mobile, email, college, verified, nameUpdatedAt }
+  levels: {}, // 1..5 -> { level_number, title, stamp, subtitle, notes, pages }
+  visitors: {},
+  submissions: []
+};
+
+function defaultLevelsMap() {
+  const map = {};
+  DEFAULT_LEVELS.forEach((lvl) => {
+    map[lvl.level_number] = JSON.parse(JSON.stringify(lvl));
+  });
+  return map;
+}
+
+function extractLevelQuestions(lvlObj) {
+  const list = [];
+  if (!lvlObj || !Array.isArray(lvlObj.pages)) return list;
+  lvlObj.pages.forEach((pg) => {
+    (pg.blocks || []).forEach((blk) => {
+      if (blk && blk.type === 'question' && blk.id) {
+        list.push([blk.id, blk.label || blk.id]);
+      }
+    });
+  });
+  return list;
+}
+
+const participantStreams = new Map();
+const adminStreams = new Set();
+const liveConnectionsByVid = new Map();
+let saveTimer = null;
+let writeInFlight = false;
+let writePending = false;
+let adminBroadcastTimer = null;
+
+function isEventActive() {
+  return store.eventState === 'started' && Date.now() < CASE_DEADLINE_MS;
+}
+
+function sha256Buf(str) {
+  return crypto.createHash('sha256').update(String(str), 'utf8').digest();
+}
+
+function isRequestHttps(req) {
+  if (req && req.socket && req.socket.encrypted) return true;
+  if (TRUST_PROXY && req && req.headers['x-forwarded-proto'] === 'https') return true;
+  return false;
+}
+
+function buildCookieHeader(name, value, req, opts) {
+  const sameSite = (opts && opts.sameSite) || 'Lax';
+  const maxAge = opts && typeof opts.maxAge === 'number' ? opts.maxAge : 86400;
+  let str = `${name}=${encodeURIComponent(value)}; HttpOnly; Path=/; SameSite=${sameSite}; Max-Age=${maxAge}`;
+  if (isRequestHttps(req)) str += '; Secure';
+  return str;
+}
+
+function checkRateLimit(bucket, ip, limit, windowMs) {
+  const key = bucket + ':' + ip;
+  const now = Date.now();
+  let list = rateBuckets.get(key) || [];
+  list = list.filter((ts) => now - ts < windowMs);
+  if (list.length >= limit) {
+    rateBuckets.set(key, list);
+    return false;
+  }
+  list.push(now);
+  rateBuckets.set(key, list);
+  return true;
+}
+
+function buildAssetEntry(key, meta) {
+  const fullPath = path.join(ROOT_DIR, meta.rel);
+  const raw = fs.readFileSync(fullPath);
+  const compressible = !meta.mime.startsWith('image/');
+  const gzip = compressible ? zlib.gzipSync(raw, { level: 6 }) : null;
+  const br = compressible ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }) : null;
+  const etag = '"' + crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16) + '"';
+  assetCache.set(key, { raw, gzip, br, etag, mime: meta.mime, isHtml: meta.isHtml });
+}
+
+function loadStaticAssetsIntoCache() {
+  assetCache.clear();
+  for (const [key, meta] of PUBLIC_ASSETS.entries()) {
+    try { buildAssetEntry(key, meta); } catch (err) { console.error('Asset preload failed:', key, err.message); }
+  }
+  try { buildAssetEntry('/level.html', GATED_LEVEL_SHELL); } catch (err) { console.error('Asset preload failed: level.html', err.message); }
+}
+
+function ensureDataStore() {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (fs.existsSync(STORE_PATH)) {
+    try {
+      const raw = fs.readFileSync(STORE_PATH, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        store.eventState = ['not_started', 'started', 'closed'].includes(parsed.eventState)
+          ? parsed.eventState
+          : 'not_started';
+        store.updatedAt = parsed.updatedAt || new Date().toISOString();
+        store.participants = parsed.participants && typeof parsed.participants === 'object'
+          ? parsed.participants
+          : Object.assign({}, SEED_PARTICIPANTS);
+        store.levels = parsed.levels && typeof parsed.levels === 'object' && Object.keys(parsed.levels).length
+          ? parsed.levels
+          : defaultLevelsMap();
+        store.visitors = parsed.visitors && typeof parsed.visitors === 'object' ? parsed.visitors : {};
+        store.submissions = Array.isArray(parsed.submissions) ? parsed.submissions : [];
+      }
+    } catch (err) {
+      console.error('Could not parse existing store.json, starting fresh:', err.message);
+      store.participants = Object.assign({}, SEED_PARTICIPANTS);
+      store.levels = defaultLevelsMap();
+    }
+  } else {
+    store.participants = Object.assign({}, SEED_PARTICIPANTS);
+    store.levels = defaultLevelsMap();
+    persistStoreSync();
+  }
+}
+
+function persistStoreSync() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = STORE_PATH + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(store), 'utf8');
+    fs.renameSync(tmp, STORE_PATH);
+  } catch (err) {
+    console.error('Failed to persist store:', err.message);
+  }
+}
+
+async function flushStoreAsync() {
+  if (writeInFlight) {
+    writePending = true;
+    return;
+  }
+  writeInFlight = true;
+  try {
+    await fs.promises.mkdir(DATA_DIR, { recursive: true });
+    const tmp = STORE_PATH + '.tmp';
+    await fs.promises.writeFile(tmp, JSON.stringify(store), 'utf8');
+    await fs.promises.rename(tmp, STORE_PATH);
+  } catch (err) {
+    console.error('Async persist failed:', err.message);
+  } finally {
+    writeInFlight = false;
+    if (writePending) {
+      writePending = false;
+      flushStoreAsync();
+    }
+  }
+}
+
+function scheduleSave() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    flushStoreAsync();
+  }, 350);
+}
+
+function sendCompressed(res, status, bodyBuf, headers) {
+  const req = res._req;
+  const outHeaders = Object.assign({}, SECURITY_HEADERS, headers || {});
+  const ae = req && req.headers ? String(req.headers['accept-encoding'] || '') : '';
+  let payload = bodyBuf;
+  if (payload.length > 768) {
+    if (ae.includes('br')) {
+      payload = zlib.brotliCompressSync(payload, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } });
+      outHeaders['Content-Encoding'] = 'br';
+    } else if (ae.includes('gzip')) {
+      payload = zlib.gzipSync(payload, { level: 5 });
+      outHeaders['Content-Encoding'] = 'gzip';
+    }
+  }
+  outHeaders['Content-Length'] = payload.length;
+  res.writeHead(status, outHeaders);
+  res.end(payload);
+}
+
+function sendJson(res, status, data, extraHeaders) {
+  const buf = Buffer.from(JSON.stringify(data), 'utf8');
+  sendCompressed(
+    res,
+    status,
+    buf,
+    Object.assign({
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }, extraHeaders || {})
+  );
+}
+
+function sendHtml(res, status, html, extraHeaders) {
+  const buf = Buffer.from(html, 'utf8');
+  sendCompressed(
+    res,
+    status,
+    buf,
+    Object.assign({
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }, extraHeaders || {})
+  );
+}
+
+function readJsonBody(req, maxBytes = 512 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('Payload too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch (e) {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  const out = {};
+  header.split(';').forEach((part) => {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = decodeURIComponent(part.slice(idx + 1).trim());
+      out[k] = v;
+    }
+  });
+  return out;
+}
+
+function signToken(payload) {
+  const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('base64url');
+  return `${data}.${sig}`;
+}
+
+function verifyToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [data, sig] = parts;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('base64url');
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+    if (parsed.exp && Date.now() > parsed.exp) return null;
+    if (parsed.jti && revokedAdminJtis.has(parsed.jti)) return null;
+    return parsed;
+  } catch (e) {
+    return null;
+  }
+}
+
+function getAdminTokenPayload(req) {
+  const cookies = parseCookies(req);
+  const tok = verifyToken(cookies.ergons_admin);
+  return tok && tok.role === 'admin' ? tok : null;
+}
+
+function isAdminAuthenticated(req) {
+  return Boolean(getAdminTokenPayload(req));
+}
+
+function getParticipantSession(req) {
+  const cookies = parseCookies(req);
+  const tok = verifyToken(cookies.ergons_inv);
+  if (!tok || !tok.invId || !Object.hasOwn(store.participants, tok.invId)) return null;
+  const profile = store.participants[tok.invId];
+  if (!profile) return null;
+  return { invId: tok.invId, nameReady: Boolean(tok.nameReady), profile };
+}
+
+function getClientIp(req) {
+  if (TRUST_PROXY) {
+    const xff = req.headers['x-forwarded-for'];
+    if (xff) return String(xff).split(',')[0].trim();
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+function isValidVid(vid) {
+  return typeof vid === 'string' && /^inv_[a-z0-9_]{6,48}$/i.test(vid);
+}
+
+function recordVisitor(vid, req, page, name, email, investigationId, isNewVisit) {
+  if (!isValidVid(vid)) return null;
+  const cleanVid = vid;
+  const now = new Date().toISOString();
+  const existing = Object.hasOwn(store.visitors, cleanVid) ? store.visitors[cleanVid] : null;
+  const ua = String(req.headers['user-agent'] || 'Unknown').slice(0, 180);
+  const ip = getClientIp(req);
+
+  if (!existing) {
+    if (Object.keys(store.visitors).length >= 5000) return null;
+    store.visitors[cleanVid] = {
+      vid: cleanVid,
+      name: name ? String(name).slice(0, 80) : '',
+      email: email ? String(email).slice(0, 120) : '',
+      investigationId: investigationId ? String(investigationId).slice(0, 64) : '',
+      ip,
+      userAgent: ua,
+      firstSeenAt: now,
+      lastSeenAt: now,
+      currentPage: page || 'index.html',
+      visitCount: 1
+    };
+  } else {
+    existing.lastSeenAt = now;
+    if (page) existing.currentPage = String(page).slice(0, 40);
+    if (name) existing.name = String(name).slice(0, 80);
+    if (email) existing.email = String(email).slice(0, 120);
+    if (investigationId) existing.investigationId = String(investigationId).slice(0, 64);
+    existing.ip = ip;
+    existing.userAgent = ua;
+    if (isNewVisit) existing.visitCount = (existing.visitCount || 1) + 1;
+  }
+
+  scheduleSave();
+  db.upsertVisitor(store.visitors[cleanVid]);
+  return store.visitors[cleanVid];
+}
+
+function getLiveVisitorSet() {
+  const active = new Set();
+  for (const [vid, conns] of liveConnectionsByVid.entries()) {
+    if (conns.size > 0) active.add(vid);
+  }
+  return active;
+}
+
+function buildAdminSnapshot() {
+  const liveSet = getLiveVisitorSet();
+  const visitorsList = Object.values(store.visitors)
+    .map((v) => Object.assign({}, v, { isLive: liveSet.has(v.vid) }))
+    .sort((a, b) => {
+      if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+      return new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime();
+    });
+
+  const totalHits = visitorsList.reduce((acc, v) => acc + (v.visitCount || 1), 0);
+  const participantsList = Object.values(store.participants).sort((a, b) =>
+    String(a.investigationId).localeCompare(String(b.investigationId))
+  );
+  const levelsSummary = Object.values(store.levels || {})
+    .sort((a, b) => Number(a.level_number) - Number(b.level_number))
+    .map((lvl) => ({
+      level_number: lvl.level_number,
+      title: lvl.title,
+      stamp: lvl.stamp,
+      pageCount: Array.isArray(lvl.pages) ? lvl.pages.length : 0,
+      questionCount: extractLevelQuestions(lvl).length
+    }));
+
+  return {
+    eventState: store.eventState,
+    updatedAt: store.updatedAt,
+    deadline: CASE_DEADLINE,
+    dbStatus: db.getStatus(),
+    stats: {
+      liveNow: liveSet.size,
+      liveTabs: participantStreams.size,
+      totalVisitors: visitorsList.length,
+      totalHits,
+      totalSubmissions: store.submissions.length,
+      totalParticipants: participantsList.length,
+      totalLevels: levelsSummary.length
+    },
+    levels: levelsSummary,
+    participants: participantsList,
+    visitors: visitorsList,
+    submissions: store.submissions.slice().sort(
+      (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+    )
+  };
+}
+
+function writeSse(res, event, data) {
+  try {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  } catch (e) {}
+}
+
+function broadcastEventState() {
+  const payload = {
+    eventState: store.eventState,
+    updatedAt: store.updatedAt,
+    deadline: CASE_DEADLINE
+  };
+  for (const res of participantStreams.keys()) {
+    writeSse(res, 'state', payload);
+  }
+  broadcastAdminSnapshot();
+}
+
+function broadcastAdminSnapshot() {
+  if (adminStreams.size === 0 || adminBroadcastTimer) return;
+  adminBroadcastTimer = setTimeout(() => {
+    adminBroadcastTimer = null;
+    if (adminStreams.size === 0) return;
+    const snap = buildAdminSnapshot();
+    for (const res of adminStreams) {
+      writeSse(res, 'snapshot', snap);
+    }
+  }, 180);
+}
+
+// Sealed HTML shell returned by server if someone accesses level-X.html before event starts / without verification / when closed
+function renderSealedPage(mode) {
+  const isClosed = mode === 'closed';
+  const title = isClosed ? 'Event is Closed' : 'Case File Classified';
+  const stamp = isClosed ? 'EVENT CLOSED' : 'LOCKED';
+  const desc = isClosed
+    ? 'The Ergons Files event has been closed by the organizers.'
+    : 'Case files and level details are kept sealed on the server until the event starts and your Investigation ID is verified on the Case Brief.';
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${title} — The Ergons Files</title>
+  <link rel="icon" type="image/png" href="assets/ergons-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="lock-overlay" role="dialog" aria-modal="true">
+    <div class="jacket">
+      <div class="logo-seal"><img src="assets/ergons-logo.png" width="54" height="54" decoding="async" alt="Ergons Community emblem"></div>
+      <div class="label">Ergons Community · Server Security</div>
+      <h2>${title}</h2>
+      <div class="stamp">${stamp}</div>
+      <p>${desc}</p>
+      <a class="btn" href="index.html">Go to Case Brief</a>
+    </div>
+  </div>
+  <script defer src="guard.js"></script>
+</body>
+</html>`;
+}
+
+function isLevelFilePath(cleanPath) {
+  const m = cleanPath.match(/^\/level-([1-5])\.html$/i);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+function serveStatic(req, res, rawPathname) {
+  let cleanPath;
+  try {
+    cleanPath = decodeURIComponent(rawPathname);
+  } catch (e) {
+    res.writeHead(400, SECURITY_HEADERS);
+    res.end('Bad request');
+    return;
+  }
+
+  // Reject path traversal, Windows backslash/ADS/trailing dot tricks, null bytes, dotfiles
+  if (
+    cleanPath.includes('..') ||
+    cleanPath.includes('\\') ||
+    cleanPath.includes('\0') ||
+    cleanPath.includes(':') ||
+    /[\s.]$/.test(cleanPath) && cleanPath !== '/' ||
+    cleanPath.split('/').some((seg) => seg.startsWith('.'))
+  ) {
+    res.writeHead(403, SECURITY_HEADERS);
+    res.end('Forbidden');
+    return;
+  }
+
+  const lower = cleanPath.toLowerCase();
+  if (lower === '/') cleanPath = '/index.html';
+  else if (lower === '/admin' || lower === '/admin/') cleanPath = '/admin.html';
+
+  let cacheKey = cleanPath.toLowerCase();
+
+  // Server-side protection: do NOT send level HTML or proofs until event is active, participant verified, AND previous levels submitted
+  const requestedLevel = isLevelFilePath(cleanPath);
+  if (requestedLevel > 0) {
+    if (store.eventState === 'closed' || (store.eventState === 'started' && Date.now() >= CASE_DEADLINE_MS)) {
+      sendHtml(res, 200, renderSealedPage('closed'));
+      return;
+    }
+    if (!isEventActive()) {
+      sendHtml(res, 403, renderSealedPage('locked'));
+      return;
+    }
+    const sess = getParticipantSession(req);
+    if (!sess || !sess.nameReady) {
+      res.writeHead(302, Object.assign({}, SECURITY_HEADERS, { Location: '/index.html', 'Cache-Control': 'no-store' }));
+      res.end();
+      return;
+    }
+    const unlocked = sess.profile.unlockedLevel || 1;
+    if (requestedLevel > unlocked) {
+      sendHtml(res, 403, renderSealedPage('locked'));
+      return;
+    }
+    cacheKey = '/level.html';
+  } else if (cacheKey === '/level.html') {
+    res.writeHead(302, Object.assign({}, SECURITY_HEADERS, { Location: '/index.html', 'Cache-Control': 'no-store' }));
+    res.end();
+    return;
+  } else if (!PUBLIC_ASSETS.has(cacheKey)) {
+    res.writeHead(403, SECURITY_HEADERS);
+    res.end('Forbidden');
+    return;
+  }
+
+  const entry = assetCache.get(cacheKey);
+  if (!entry) {
+    res.writeHead(404, Object.assign({}, SECURITY_HEADERS, { 'Content-Type': 'text/plain; charset=utf-8' }));
+    res.end('Not found');
+    return;
+  }
+
+  if (!entry.isHtml && req.headers['if-none-match'] === entry.etag) {
+    res.writeHead(304, Object.assign({}, SECURITY_HEADERS, {
+      'ETag': entry.etag,
+      'Cache-Control': 'public, max-age=3600'
+    }));
+    res.end();
+    return;
+  }
+
+  const headers = Object.assign({}, SECURITY_HEADERS, {
+    'Content-Type': entry.mime,
+    'Cache-Control': entry.isHtml ? 'no-store' : 'public, max-age=3600'
+  });
+  if (!entry.isHtml) headers['ETag'] = entry.etag;
+
+  const ae = String(req.headers['accept-encoding'] || '');
+  let body = entry.raw;
+  if (entry.br && ae.includes('br')) {
+    body = entry.br;
+    headers['Content-Encoding'] = 'br';
+  } else if (entry.gzip && ae.includes('gzip')) {
+    body = entry.gzip;
+    headers['Content-Encoding'] = 'gzip';
+  }
+  headers['Content-Length'] = body.length;
+
+  res.writeHead(200, headers);
+  res.end(body);
+}
+
+function isSameOriginRequest(req) {
+  const host = String(req.headers.host || '').toLowerCase();
+  const origin = req.headers.origin;
+  const referer = req.headers.referer;
+  if (origin) {
+    try {
+      return new URL(origin).host.toLowerCase() === host;
+    } catch (e) {
+      return false;
+    }
+  }
+  if (referer) {
+    try {
+      return new URL(referer).host.toLowerCase() === host;
+    } catch (e) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Store initialized inside startServer() below
+
+const server = http.createServer(async (req, res) => {
+  res._req = req;
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(req.url || '/', 'http://localhost');
+  } catch (e) {
+    return sendJson(res, 400, { ok: false, error: 'Malformed URL.' });
+  }
+  const pathname = parsedUrl.pathname;
+
+  if (req.method === 'POST') {
+    if (!isSameOriginRequest(req)) {
+      return sendJson(res, 403, { ok: false, error: 'Cross-origin request rejected.' });
+    }
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
+    if (!ct.startsWith('application/json')) {
+      return sendJson(res, 415, { ok: false, error: 'Content-Type must be application/json.' });
+    }
+  }
+
+  try {
+    // Public: Current event state + participant verification state (+ unlocked DB question metadata only when verified & live)
+    if (req.method === 'GET' && pathname === '/api/state') {
+      const sess = getParticipantSession(req);
+      const canRevealMeta = isEventActive() && sess && sess.nameReady;
+      const unlocked = canRevealMeta ? (sess.profile.unlockedLevel || 1) : 0;
+      const levelsMeta = canRevealMeta
+        ? Object.values(store.levels || {})
+            .filter((lvl) => Number(lvl.level_number) <= unlocked)
+            .sort((a, b) => Number(a.level_number) - Number(b.level_number))
+            .map((lvl) => ({
+              level: Number(lvl.level_number),
+              questions: extractLevelQuestions(lvl)
+            }))
+        : [];
+
+      return sendJson(res, 200, {
+        eventState: store.eventState,
+        updatedAt: store.updatedAt,
+        deadline: CASE_DEADLINE,
+        serverTime: new Date().toISOString(),
+        levelsMeta,
+        participant: sess && store.eventState !== 'closed'
+          ? {
+              investigationId: sess.profile.investigationId,
+              name: sess.profile.name,
+              mobile: sess.profile.mobile,
+              email: sess.profile.email,
+              college: sess.profile.college,
+              nameReady: sess.nameReady,
+              unlockedLevel: sess.profile.unlockedLevel || 1,
+              completedLevels: Array.isArray(sess.profile.completedLevels) ? sess.profile.completedLevels : []
+            }
+          : null
+      });
+    }
+
+    // Gated: Fetch a single level's full DB data strictly when event is active, ID verified, and level unlocked
+    const levelMatch = req.method === 'GET' && pathname.match(/^\/api\/level\/([1-5])$/);
+    if (levelMatch) {
+      const lvlNum = parseInt(levelMatch[1], 10);
+      if (store.eventState === 'closed' || (store.eventState === 'started' && Date.now() >= CASE_DEADLINE_MS)) {
+        return sendJson(res, 403, { ok: false, error: 'Event is closed.' });
+      }
+      if (!isEventActive()) {
+        return sendJson(res, 403, { ok: false, error: 'Event has not started yet.' });
+      }
+      const sess = getParticipantSession(req);
+      if (!sess || !sess.nameReady) {
+        return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name first.' });
+      }
+      const unlocked = sess.profile.unlockedLevel || 1;
+      if (lvlNum > unlocked) {
+        return sendJson(res, 403, { ok: false, error: `Complete and submit Level ${lvlNum - 1} to unlock Level ${lvlNum}.` });
+      }
+      const lvlData = store.levels[lvlNum] || store.levels[String(lvlNum)];
+      if (!lvlData) {
+        return sendJson(res, 404, { ok: false, error: 'Level data not found in database.' });
+      }
+      return sendJson(res, 200, { ok: true, level: lvlData });
+    }
+
+    // Public: Verify Investigation ID from server registry
+    if (req.method === 'POST' && pathname === '/api/verify-id') {
+      const ip = getClientIp(req);
+      if (!checkRateLimit('verify-id', ip, 15, 5 * 60 * 1000)) {
+        return sendJson(res, 429, { ok: false, error: 'Too many ID verification attempts. Please wait a few minutes.' });
+      }
+      if (store.eventState === 'closed' || (store.eventState === 'started' && Date.now() >= CASE_DEADLINE_MS)) {
+        return sendJson(res, 403, { ok: false, error: 'Event is closed.' });
+      }
+      if (!isEventActive()) {
+        return sendJson(res, 403, { ok: false, error: 'Event has not started yet.' });
+      }
+
+      const body = await readJsonBody(req);
+      const rawId = String(body.investigationId || '').trim().toUpperCase();
+      if (!rawId) {
+        return sendJson(res, 400, { ok: false, error: 'Please enter your Investigation ID.' });
+      }
+
+      const participant = Object.hasOwn(store.participants, rawId) ? store.participants[rawId] : null;
+      if (!participant) {
+        return sendJson(res, 404, {
+          ok: false,
+          error: 'Investigation ID not found on server. Check your ID or contact organizers.'
+        });
+      }
+
+      participant.verified = true;
+      if (body.vid) {
+        recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false);
+      }
+      scheduleSave();
+      db.upsertParticipant(participant);
+      broadcastAdminSnapshot();
+
+      const alreadyNamed = Boolean(participant.nameUpdatedAt);
+      const token = signToken({
+        invId: participant.investigationId,
+        nameReady: alreadyNamed,
+        exp: Date.now() + 24 * 60 * 60 * 1000
+      });
+
+      return sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          participant: {
+            investigationId: participant.investigationId,
+            name: participant.name,
+            mobile: participant.mobile,
+            email: participant.email,
+            college: participant.college,
+            nameReady: alreadyNamed,
+            unlockedLevel: participant.unlockedLevel || 1,
+            completedLevels: Array.isArray(participant.completedLevels) ? participant.completedLevels : []
+          }
+        },
+        { 'Set-Cookie': buildCookieHeader('ergons_inv', token, req, { sameSite: 'Lax', maxAge: 86400 }) }
+      );
+    }
+
+    // Authenticated Participant: Save certificate name & unlock levels (requires signed session cookie)
+    if (req.method === 'POST' && pathname === '/api/participant/save-name') {
+      if (!isEventActive()) {
+        return sendJson(res, 403, { ok: false, error: 'Event is not active.' });
+      }
+      const sess = getParticipantSession(req);
+      if (!sess) {
+        return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID first.' });
+      }
+      const body = await readJsonBody(req);
+      const participant = sess.profile;
+
+      const certName = String(body.name || '').trim().slice(0, 80);
+      if (certName.length < 2) {
+        return sendJson(res, 400, { ok: false, error: 'Please enter your full name (as on certificate).' });
+      }
+
+      participant.name = certName;
+      participant.verified = true;
+      participant.nameUpdatedAt = new Date().toISOString();
+      if (!participant.unlockedLevel) participant.unlockedLevel = 1;
+      if (!Array.isArray(participant.completedLevels)) participant.completedLevels = [];
+      if (body.vid) {
+        recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false);
+      }
+      scheduleSave();
+      db.upsertParticipant(participant);
+      broadcastAdminSnapshot();
+
+      const token = signToken({
+        invId: participant.investigationId,
+        nameReady: true,
+        exp: Date.now() + 24 * 60 * 60 * 1000
+      });
+
+      return sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          participant: {
+            investigationId: participant.investigationId,
+            name: participant.name,
+            mobile: participant.mobile,
+            email: participant.email,
+            college: participant.college,
+            nameReady: true,
+            unlockedLevel: participant.unlockedLevel,
+            completedLevels: participant.completedLevels
+          }
+        },
+        { 'Set-Cookie': buildCookieHeader('ergons_inv', token, req, { sameSite: 'Lax', maxAge: 86400 }) }
+      );
+    }
+
+    // Public: SSE live connection (do not trust spoofed PII query params without session)
+    if (req.method === 'GET' && pathname === '/api/stream') {
+      const vid = parsedUrl.searchParams.get('vid') || '';
+      const page = parsedUrl.searchParams.get('page') || 'index.html';
+      const sess = getParticipantSession(req);
+      const name = sess ? sess.profile.name : '';
+      const email = sess ? sess.profile.email : '';
+      const invId = sess ? sess.profile.investigationId : '';
+      const isNew = parsedUrl.searchParams.get('new') === '1';
+
+      if (isValidVid(vid)) {
+        recordVisitor(vid, req, page, name, email, invId, isNew);
+        if (!liveConnectionsByVid.has(vid)) {
+          liveConnectionsByVid.set(vid, new Set());
+        }
+        liveConnectionsByVid.get(vid).add(res);
+      }
+
+      res.writeHead(200, Object.assign({}, SECURITY_HEADERS, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive'
+      }));
+
+      participantStreams.set(res, { vid, page });
+      writeSse(res, 'state', {
+        eventState: store.eventState,
+        updatedAt: store.updatedAt,
+        deadline: CASE_DEADLINE
+      });
+      broadcastAdminSnapshot();
+
+      const keepAlive = setInterval(() => {
+        try { res.write(': ping\n\n'); } catch (e) {}
+      }, 20000);
+
+      req.on('close', () => {
+        clearInterval(keepAlive);
+        participantStreams.delete(res);
+        if (isValidVid(vid) && liveConnectionsByVid.has(vid)) {
+          const set = liveConnectionsByVid.get(vid);
+          set.delete(res);
+          if (set.size === 0) liveConnectionsByVid.delete(vid);
+          recordVisitor(vid, req, page, '', '', '', false);
+        }
+        broadcastAdminSnapshot();
+      });
+      return;
+    }
+
+    // Public: Heartbeat
+    if (req.method === 'POST' && pathname === '/api/heartbeat') {
+      const body = await readJsonBody(req);
+      const sess = getParticipantSession(req);
+      if (isValidVid(body.vid)) {
+        recordVisitor(
+          body.vid,
+          req,
+          body.page,
+          sess ? sess.profile.name : '',
+          sess ? sess.profile.email : '',
+          sess ? sess.profile.investigationId : '',
+          Boolean(body.isNew)
+        );
+        broadcastAdminSnapshot();
+      }
+      return sendJson(res, 200, { ok: true, eventState: store.eventState });
+    }
+
+    // Public: Submit answers (enforces active event/deadline, verified session, and sequential unlock order)
+    if (req.method === 'POST' && pathname === '/api/submit') {
+      if (!isEventActive()) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: (store.eventState === 'closed' || Date.now() >= CASE_DEADLINE_MS)
+            ? 'Event is closed. Submissions are no longer accepted.'
+            : 'Event has not started yet.'
+        });
+      }
+
+      const sess = getParticipantSession(req);
+      if (!sess || !sess.nameReady) {
+        return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name on the Case Brief first.' });
+      }
+
+      const body = await readJsonBody(req);
+      const vid = isValidVid(body.vid) ? body.vid : '';
+      const rawLevel = String(body.level || '').trim();
+      if (!/^[1-5]$/.test(rawLevel)) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid level specified.' });
+      }
+      const lvlNum = parseInt(rawLevel, 10);
+      const p = sess.profile;
+      const unlocked = p.unlockedLevel || 1;
+      if (lvlNum > unlocked) {
+        return sendJson(res, 403, { ok: false, error: `Complete and submit Level ${lvlNum - 1} before submitting Level ${lvlNum}.` });
+      }
+
+      const answers = Array.isArray(body.answers) ? body.answers.slice(0, 40) : [];
+      if (!answers.length) {
+        return sendJson(res, 400, { ok: false, error: 'No answers found to submit.' });
+      }
+
+      const dbLvl = store.levels[lvlNum] || store.levels[String(lvlNum)];
+      const qLabelMap = {};
+      extractLevelQuestions(dbLvl).forEach(([qId, qLabel]) => {
+        qLabelMap[qId] = qLabel;
+      });
+
+      const cleanAnswers = answers
+        .filter((item) => item && Object.hasOwn(qLabelMap, String(item.id || '')))
+        .map((item) => {
+          const qid = String(item.id).slice(0, 24);
+          return {
+            id: qid,
+            question: String(qLabelMap[qid]).slice(0, 300),
+            answer: String(item.answer || '').slice(0, 4000)
+          };
+        });
+
+      const hasAny = cleanAnswers.some((a) => a.answer.trim().length > 0);
+      if (!hasAny) {
+        return sendJson(res, 400, { ok: false, error: 'Please provide at least one valid answer.' });
+      }
+
+      const entry = {
+        id: 'sub_' + crypto.randomBytes(6).toString('hex'),
+        vid,
+        name: p.name,
+        email: p.email,
+        mobile: p.mobile,
+        college: p.college,
+        investigationId: p.investigationId,
+        level: String(lvlNum),
+        answers: cleanAnswers,
+        submittedAt: new Date().toISOString()
+      };
+
+      store.submissions.push(entry);
+
+      if (!Array.isArray(p.completedLevels)) p.completedLevels = [];
+      if (!p.completedLevels.includes(lvlNum)) p.completedLevels.push(lvlNum);
+      p.unlockedLevel = Math.max(unlocked, Math.min(5, lvlNum + 1));
+
+      if (vid) {
+        recordVisitor(vid, req, `level-${lvlNum}.html`, p.name, p.email, p.investigationId, false);
+      }
+      flushStoreAsync();
+      db.insertSubmission(entry);
+      db.upsertParticipant(p);
+      broadcastAdminSnapshot();
+
+      return sendJson(res, 200, {
+        ok: true,
+        id: entry.id,
+        submittedAt: entry.submittedAt,
+        unlockedLevel: p.unlockedLevel,
+        completedLevels: p.completedLevels
+      });
+    }
+
+    // Admin: Login (rate-limited + SHA-256 timingSafeEqual)
+    if (req.method === 'POST' && pathname === '/api/admin/login') {
+      const ip = getClientIp(req);
+      if (!checkRateLimit('admin-login', ip, 8, 5 * 60 * 1000)) {
+        return sendJson(res, 429, { ok: false, error: 'Too many login attempts. Please wait 5 minutes.' });
+      }
+      const body = await readJsonBody(req);
+      const key = String(body.passcode || '');
+      if (!crypto.timingSafeEqual(sha256Buf(key), sha256Buf(ADMIN_KEY))) {
+        return sendJson(res, 401, { ok: false, error: 'Invalid admin passcode.' });
+      }
+      const token = signToken({
+        role: 'admin',
+        jti: crypto.randomBytes(12).toString('hex'),
+        exp: Date.now() + 12 * 60 * 60 * 1000
+      });
+      return sendJson(
+        res,
+        200,
+        { ok: true },
+        { 'Set-Cookie': buildCookieHeader('ergons_admin', token, req, { sameSite: 'Strict', maxAge: 43200 }) }
+      );
+    }
+
+    // Admin: Logout (revokes server token JTI)
+    if (req.method === 'POST' && pathname === '/api/admin/logout') {
+      const tok = getAdminTokenPayload(req);
+      if (tok && tok.jti) revokedAdminJtis.add(tok.jti);
+      return sendJson(
+        res,
+        200,
+        { ok: true },
+        { 'Set-Cookie': buildCookieHeader('ergons_admin', '', req, { sameSite: 'Strict', maxAge: 0 }) }
+      );
+    }
+
+    // Admin: Dashboard snapshot
+    if (req.method === 'GET' && pathname === '/api/admin/dashboard') {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      return sendJson(res, 200, Object.assign({ ok: true }, buildAdminSnapshot()));
+    }
+
+    // Admin: SSE live stream
+    if (req.method === 'GET' && pathname === '/api/admin/stream') {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      res.writeHead(200, Object.assign({}, SECURITY_HEADERS, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive'
+      }));
+      adminStreams.add(res);
+      writeSse(res, 'snapshot', buildAdminSnapshot());
+
+      const keepAlive = setInterval(() => {
+        try { res.write(': ping\n\n'); } catch (e) {}
+      }, 20000);
+
+      req.on('close', () => {
+        clearInterval(keepAlive);
+        adminStreams.delete(res);
+      });
+      return;
+    }
+
+    // Admin: Add / Update Registered Participant ID
+    if (req.method === 'POST' && pathname === '/api/admin/participants') {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      const body = await readJsonBody(req);
+      const id = String(body.investigationId || '').trim().toUpperCase().slice(0, 64);
+      const name = String(body.name || '').trim().slice(0, 80);
+      const mobile = String(body.mobile || '').trim().slice(0, 32);
+      const email = String(body.email || '').trim().slice(0, 120);
+      const college = String(body.college || '').trim().slice(0, 140);
+
+      if (!id || !name || !email) {
+        return sendJson(res, 400, { ok: false, error: 'Investigation ID, Name, and Email are required.' });
+      }
+
+      const existing = Object.hasOwn(store.participants, id) ? store.participants[id] : null;
+      store.participants[id] = {
+        investigationId: id,
+        name,
+        mobile: mobile || '—',
+        email,
+        college: college || '—',
+        verified: existing ? Boolean(existing.verified) : false,
+        nameUpdatedAt: existing ? existing.nameUpdatedAt : null,
+        unlockedLevel: existing ? (existing.unlockedLevel || 1) : 1,
+        completedLevels: existing && Array.isArray(existing.completedLevels) ? existing.completedLevels : []
+      };
+      flushStoreAsync();
+      db.upsertParticipant(store.participants[id]);
+      broadcastAdminSnapshot();
+      return sendJson(res, 200, { ok: true, participant: store.participants[id] });
+    }
+
+    // Admin: Change Event State
+    if (req.method === 'POST' && pathname === '/api/admin/event') {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      const body = await readJsonBody(req);
+      const nextState = body.eventState;
+      if (!['not_started', 'started', 'closed'].includes(nextState)) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid event state' });
+      }
+      store.eventState = nextState;
+      store.updatedAt = new Date().toISOString();
+      flushStoreAsync();
+      db.saveEventState(store.eventState, store.updatedAt);
+      broadcastEventState();
+      return sendJson(res, 200, { ok: true, eventState: store.eventState, updatedAt: store.updatedAt });
+    }
+
+    // Admin: Reconnect / re-check Supabase tables
+    if (req.method === 'POST' && pathname === '/api/admin/reconnect-db') {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      const status = await db.init(store, DEFAULT_LEVELS);
+      flushStoreAsync();
+      broadcastAdminSnapshot();
+      return sendJson(res, 200, { ok: true, dbStatus: status });
+    }
+
+    // Admin: Clear records
+    if (req.method === 'POST' && pathname === '/api/admin/clear') {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      const body = await readJsonBody(req);
+      if (body.target === 'visitors') {
+        store.visitors = {};
+        db.clearTable('visitors');
+      } else if (body.target === 'submissions') {
+        store.submissions = [];
+        db.clearTable('submissions');
+      }
+      flushStoreAsync();
+      broadcastAdminSnapshot();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'GET') {
+      return serveStatic(req, res, pathname);
+    }
+
+    res.writeHead(405, SECURITY_HEADERS);
+    res.end('Method not allowed');
+  } catch (err) {
+    console.error('Request error:', err);
+    sendJson(res, 500, { ok: false, error: 'Internal server error' });
+  }
+});
+
+(async function startServer() {
+  ensureDataStore();
+  loadStaticAssetsIntoCache();
+  await db.init(store, DEFAULT_LEVELS);
+  server.listen(PORT, HOST, () => {
+    console.log(`The Ergons Files server running at http://${HOST}:${PORT}`);
+    console.log(`Admin dashboard at http://${HOST}:${PORT}/admin`);
+    console.log(`Database mode: ${db.getStatus().mode} (${db.getStatus().message})`);
+  });
+})();

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>The Ergons Files — Case Brief</title>
+  <meta name="description" content="Case Brief for The Ergons Files, an online cybersecurity mystery by Ergons Community.">
+  <link rel="icon" type="image/png" href="assets/ergons-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&family=Caveat:wght@600&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-file="index.html" data-sheet="CASE BRIEF" data-level="0">
+
+<div id="cover" role="dialog" aria-modal="true" aria-labelledby="covt">
+  <div class="jacket">
+    <div class="logo-seal">
+      <img src="assets/ergons-logo.png" width="54" height="54" decoding="async" alt="Ergons Community emblem">
+    </div>
+    <div class="label">Ergons Community · Confidential</div>
+    <h2 id="covt">The Ergons Files</h2>
+    <div class="stamp">TOP SECRET</div>
+    <button class="btn" type="button" id="open">Open the case file</button>
+    <button class="plain" type="button" id="openq">Open without sound</button>
+  </div>
+</div>
+
+<div id="lock-overlay" role="dialog" aria-modal="true" hidden>
+  <div class="jacket">
+    <div class="logo-seal">
+      <img src="assets/ergons-logo.png" width="54" height="54" decoding="async" alt="Ergons Community emblem">
+    </div>
+    <div class="label" id="lock-kicker">Ergons Community · Official Notice</div>
+    <h2 id="lock-title">Event is Closed</h2>
+    <div class="stamp" id="lock-stamp">EVENT CLOSED</div>
+    <p id="lock-desc">The Ergons Files event is closed. Thank you for participating!</p>
+    <a class="btn" id="lock-back-btn" href="index.html" hidden>Return to Case Brief</a>
+  </div>
+</div>
+
+<div class="audio-dock">
+  <button id="snd" class="dock-btn" type="button" aria-pressed="false">Sound: off</button>
+  <button id="amb" class="dock-btn" type="button" aria-pressed="false">Desk ambience: off</button>
+</div>
+
+<div class="wrap">
+  <nav class="tabs" aria-label="Case files">
+    <a href="index.html" aria-current="page">Case brief</a>
+    <span class="unlocked-tabs" id="unlocked-tabs" hidden>
+      <a href="level-1.html" data-tab-level="1">Level 1 <span class="tab-badge" id="badge-1"></span></a>
+      <a href="level-2.html" data-tab-level="2" hidden>Level 2 <span class="tab-badge" id="badge-2"></span></a>
+      <a href="level-3.html" data-tab-level="3" hidden>Level 3 <span class="tab-badge" id="badge-3"></span></a>
+      <a href="level-4.html" data-tab-level="4" hidden>Level 4 <span class="tab-badge" id="badge-4"></span></a>
+      <a href="level-5.html" data-tab-level="5" hidden>Level 5 <span class="tab-badge" id="badge-5"></span></a>
+    </span>
+  </nav>
+
+  <main class="folder">
+    <div class="folder-tag" aria-hidden="true">CASE FILE // ERGONS-2026</div>
+
+    <aside class="side">
+      <div class="brand-row">
+        <div class="logo-seal">
+          <img src="assets/ergons-logo.png" width="54" height="54" decoding="async" alt="Ergons Community logo">
+        </div>
+        <div class="label">Ergons Community presents</div>
+      </div>
+      <div class="stamp">TOP SECRET</div>
+      <div class="photo">
+        <div class="photo-frame">
+          <svg width="78" height="110" viewBox="50 46 100 142" fill="none" stroke="#e9e4d2" stroke-width="3" stroke-linecap="round" role="img" aria-label="Fingerprint being scanned">
+            <path d="M100 100c5 0 8 4 8 10 0 22-4 40-12 56M92 112c0-8 3-12 8-12M92 112c0 18-4 32-11 44M78 132c3-8 2-16 3-24 2-10 9-18 19-18s20 9 20 21c0 27-5 48-14 66M68 140c3-12 3-22 3-31 1-17 13-30 29-30s31 13 31 31c0 20-2 39-9 57M58 124c3-8 1-14 3-22 4-20 19-34 39-34 23 0 41 18 41 42 0 18-1 30-5 45M58 80c10-14 25-23 42-23 20 0 37 11 46 28M147 101c1 10 0 22-2 34M62 156c4-6 6-10 8-16"/>
+          </svg>
+          <span class="scan" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div class="note">
+        <svg class="clip" width="22" height="52" viewBox="0 0 30 70" fill="none" stroke="#787c85" stroke-width="4" aria-hidden="true">
+          <path d="M8 18v36a9 9 0 0 0 18 0V12a10 10 0 0 0-20 0"/>
+        </svg>
+        read the story<br>study the evidence<br>explain how it happened
+      </div>
+      <div class="page-nav-box" id="brief-page-nav" hidden>
+        <span class="label">Brief Pages</span>
+        <div class="page-dots" id="page-dots"></div>
+      </div>
+    </aside>
+
+    <div class="sheet-stage">
+      <div class="sheet-under" aria-hidden="true"></div>
+      <section class="sheet">
+        <div class="brass-fastener" aria-hidden="true"></div>
+        <div class="flip-sheen" aria-hidden="true"></div>
+
+        <div class="a4-header">
+          <span id="sheet-page-label">FORM ERG-A4 // CASE BRIEF · PAGE 1 OF 1</span>
+          <span>210 × 297 MM</span>
+        </div>
+
+        <div class="a4-pages">
+          <div class="a4-page active" data-page="1">
+            <div class="event-pill" id="event-state-pill">⏳ Waiting for Admin to Start Event</div>
+            <div class="label">Incident report</div>
+            <h1>The Ergons Files</h1>
+            <p>One QR code, one tap, and by morning Riya’s work is gone. Investigate the case and name the attack behind it. Levels unlock after the event starts and your Investigation ID is verified.</p>
+            <div class="label">Entry round closes in</div>
+            <div class="count" id="count">10 Jan 2027</div>
+            <div class="grid">
+              <div><small>Mode</small><b>Online, solo</b></div>
+              <div><small>Entry</small><b>Free</b></div>
+              <div><small>Round 1</small><b>23 Dec – 10 Jan</b></div>
+              <div><small>Final</small><b>10 – 15 Jan 2027</b></div>
+              <div><small>Rewards</small><b>Top 3 recognised</b></div>
+              <div><small>Certificates</small><b>All participants</b></div>
+            </div>
+
+            <div class="cta-row" id="register-cta-block">
+              <a class="btn" href="https://unstop.com/p/the-ergons-files-ergons-community-1883857" target="_blank" rel="noopener noreferrer">Register on Unstop →</a>
+              <div class="qr-card">
+                <img src="data:image/png;base64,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" alt="QR code to register on Unstop" width="84" height="84">
+                <span>Scan to register</span>
+              </div>
+            </div>
+
+            <div class="inv-id-box" id="investigation-id-block" hidden>
+              <label for="investigation-id-input">Investigation ID (Verify with Server)</label>
+              <div class="inv-id-row">
+                <input type="text" id="investigation-id-input" placeholder="Enter your Investigation ID (e.g. ERG-2026-001)">
+                <button class="btn" type="button" id="verify-id-btn">Verify ID →</button>
+              </div>
+              <span role="status" id="inv-id-msg"></span>
+            </div>
+          </div>
+
+          <div class="a4-page" data-page="2" id="brief-profile-page">
+            <div class="label">Step 2 · Server Verified Record</div>
+            <h2>Investigator Profile</h2>
+            <p>Your registration details have been fetched from the server. You can only edit your <b>Name (as on certificate)</b> below. Confirm your name and click Start to unlock the case files.</p>
+
+            <div class="submit-box">
+              <div class="submit-fields">
+                <label>Investigation ID
+                  <input type="text" id="profile-inv-id" readonly>
+                </label>
+                <label>Name (as on certificate)
+                  <input type="text" id="cert-name-input" class="editable-cert" placeholder="Full name as on certificate" required>
+                </label>
+                <label>Mobile Number
+                  <input type="text" id="profile-mobile" readonly>
+                </label>
+                <label>Email Address
+                  <input type="text" id="profile-email" readonly>
+                </label>
+                <label>College / Institution
+                  <input type="text" id="profile-college" readonly>
+                </label>
+              </div>
+              <div class="submit-row">
+                <button class="btn" type="button" id="save-start-btn">Save Name &amp; Start Investigation →</button>
+                <span role="status" id="profile-msg"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet-footer" id="brief-footer" hidden>
+          <span class="a4-dim">A4 · CASE BRIEF</span>
+          <div class="footer-nav">
+            <button class="btn btn-secondary" type="button" id="prev-page">← Page 1</button>
+            <button class="btn btn-secondary" type="button" id="next-page">Next page →</button>
+          </div>
+        </div>
+        <button class="page-curl" id="brief-curl" type="button" hidden aria-label="Hold and drag or click to flip page"></button>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script defer src="guard.js"></script>
+<script defer src="textures.js"></script>
+<script defer src="audio.js"></script>
+<script defer src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,460 @@
+/**
+ * The Ergons Files — /admin Organizer Dashboard Controller
+ */
+(function () {
+  'use strict';
+
+  var loginView = document.getElementById('login-view');
+  var dashView = document.getElementById('dash-view');
+  var loginForm = document.getElementById('login-form');
+  var passcodeEl = document.getElementById('passcode');
+  var loginErrEl = document.getElementById('login-err');
+
+  var stateBadge = document.getElementById('event-state-badge');
+  var dbBadge = document.getElementById('db-status-badge');
+  var btnReconnectDb = document.getElementById('btn-reconnect-db');
+  var levelsTbody = document.getElementById('levels-tbody');
+  var btnStart = document.getElementById('btn-start');
+  var btnPause = document.getElementById('btn-pause');
+  var btnClose = document.getElementById('btn-close');
+  var btnLogout = document.getElementById('btn-logout');
+
+  var statLive = document.getElementById('stat-live');
+  var statTabs = document.getElementById('stat-tabs');
+  var statVisitors = document.getElementById('stat-visitors');
+  var statHits = document.getElementById('stat-hits');
+  var statSubs = document.getElementById('stat-subs');
+
+  var visitorFilterEl = document.getElementById('visitor-filter');
+  var visitorSearchEl = document.getElementById('visitor-search');
+  var visitorsTbody = document.getElementById('visitors-tbody');
+  var participantsTbody = document.getElementById('participants-tbody');
+  var addParticipantForm = document.getElementById('add-participant-form');
+  var regIdEl = document.getElementById('reg-id');
+  var regNameEl = document.getElementById('reg-name');
+  var regMobileEl = document.getElementById('reg-mobile');
+  var regEmailEl = document.getElementById('reg-email');
+  var regCollegeEl = document.getElementById('reg-college');
+
+  var subLevelFilterEl = document.getElementById('sub-level-filter');
+  var subSearchEl = document.getElementById('sub-search');
+  var subsListEl = document.getElementById('subs-list');
+
+  var btnExportJson = document.getElementById('btn-export-json');
+  var btnExportCsv = document.getElementById('btn-export-csv');
+  var btnClearVisitors = document.getElementById('btn-clear-visitors');
+  var btnClearSubs = document.getElementById('btn-clear-subs');
+
+  var latestSnapshot = null;
+  var adminStream = null;
+
+  function fmtDate(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    return d.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+  }
+
+  function esc(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderState(state) {
+    if (!stateBadge) return;
+    stateBadge.className = 'state-badge ' + state;
+    if (state === 'started') stateBadge.textContent = '● EVENT LIVE';
+    else if (state === 'closed') stateBadge.textContent = '■ EVENT CLOSED';
+    else stateBadge.textContent = '⏳ NOT STARTED';
+  }
+
+  function renderStats(stats) {
+    if (!stats) return;
+    statLive.textContent = String(stats.liveNow || 0);
+    statTabs.textContent = (stats.liveTabs || 0) + ' active tab(s)';
+    statVisitors.textContent = String(stats.totalVisitors || 0);
+    statHits.textContent = (stats.totalHits || 0) + ' total page visits';
+    statSubs.textContent = String(stats.totalSubmissions || 0);
+  }
+
+  function renderVisitors() {
+    if (!latestSnapshot || !visitorsTbody) return;
+    var mode = visitorFilterEl ? visitorFilterEl.value : 'all';
+    var q = (visitorSearchEl ? visitorSearchEl.value : '').trim().toLowerCase();
+
+    var rows = (latestSnapshot.visitors || []).filter(function (v) {
+      if (mode === 'live' && !v.isLive) return false;
+      if (!q) return true;
+      var hay = [v.vid, v.name, v.email, v.investigationId, v.ip, v.currentPage, v.userAgent].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+
+    if (!rows.length) {
+      visitorsTbody.innerHTML = '<tr><td colspan="7" class="empty-note">No matching visitor records yet.</td></tr>';
+      return;
+    }
+
+    visitorsTbody.innerHTML = rows
+      .map(function (v) {
+        var invBadge = v.investigationId ? '<br><small>ID: <code>' + esc(v.investigationId) + '</code></small>' : '';
+        var who = v.name
+          ? '<b>' + esc(v.name) + '</b><br><small>' + esc(v.email || v.vid) + '</small>' + invBadge
+          : '<code>' + esc(v.vid) + '</code>' + invBadge;
+        var pill = v.isLive
+          ? '<span class="pill live">● LIVE</span>'
+          : '<span class="pill offline">OFFLINE</span>';
+        return (
+          '<tr>' +
+          '<td>' + pill + '</td>' +
+          '<td>' + who + '</td>' +
+          '<td><code>' + esc(v.currentPage || 'index.html') + '</code></td>' +
+          '<td>' + esc(fmtDate(v.firstSeenAt)) + '</td>' +
+          '<td>' + esc(fmtDate(v.lastSeenAt)) + '</td>' +
+          '<td>' + esc(v.visitCount || 1) + '</td>' +
+          '<td>' + esc(v.ip) + '<br><small>' + esc((v.userAgent || '').slice(0, 65)) + '</small></td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+  }
+
+  function renderSubmissions() {
+    if (!latestSnapshot || !subsListEl) return;
+    var lvlFilter = subLevelFilterEl ? subLevelFilterEl.value : 'all_filter';
+    var q = (subSearchEl ? subSearchEl.value : '').trim().toLowerCase();
+
+    var items = (latestSnapshot.submissions || []).filter(function (s) {
+      if (lvlFilter !== 'all_filter' && String(s.level) !== lvlFilter) return false;
+      if (!q) return true;
+      var hay = [s.name, s.email, s.investigationId, s.id, s.level].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+
+    if (!items.length) {
+      subsListEl.innerHTML = '<div class="empty-note">No submitted answers matching this filter yet.</div>';
+      return;
+    }
+
+    subsListEl.innerHTML = items
+      .map(function (s) {
+        var lvlLabel = s.level === 'all' ? 'Full Dossier' : 'Level ' + s.level;
+        var invPart = s.investigationId ? ' · <code>ID: ' + esc(s.investigationId) + '</code>' : '';
+        var qaHtml = (s.answers || [])
+          .filter(function (a) { return (a.answer || '').trim().length > 0; })
+          .map(function (a) {
+            return (
+              '<div class="qa-item">' +
+              '<b>' + esc(a.question || a.id) + '</b>' +
+              '<pre>' + esc(a.answer) + '</pre>' +
+              '</div>'
+            );
+          })
+          .join('');
+        if (!qaHtml) qaHtml = '<div class="empty-note">Empty submission</div>';
+
+        return (
+          '<div class="sub-card">' +
+          '<div class="sub-head">' +
+          '<div><b>' + esc(s.name) + '</b> · <span>' + esc(s.email) + '</span>' + invPart + ' <small>(' + esc(s.id) + ')</small></div>' +
+          '<div><span class="pill live">' + esc(lvlLabel) + '</span> <small>' + esc(fmtDate(s.submittedAt)) + '</small></div>' +
+          '</div>' +
+          '<div class="sub-answers">' + qaHtml + '</div>' +
+          '</div>'
+        );
+      })
+      .join('');
+  }
+
+  function renderParticipants() {
+    if (!latestSnapshot || !participantsTbody) return;
+    var rows = latestSnapshot.participants || [];
+    if (!rows.length) {
+      participantsTbody.innerHTML = '<tr><td colspan="7" class="empty-note">No registered Investigation IDs yet.</td></tr>';
+      return;
+    }
+    participantsTbody.innerHTML = rows
+      .map(function (p) {
+        var doneCount = Array.isArray(p.completedLevels) ? p.completedLevels.length : 0;
+        var pill = p.nameUpdatedAt
+          ? '<span class="pill live">LVL ' + esc(p.unlockedLevel || 1) + ' (' + doneCount + '/5)</span>'
+          : p.verified
+            ? '<span class="pill offline">ID VERIFIED</span>'
+            : '<span class="pill offline">PENDING</span>';
+        return (
+          '<tr>' +
+          '<td><code>' + esc(p.investigationId) + '</code></td>' +
+          '<td><b>' + esc(p.name) + '</b></td>' +
+          '<td>' + esc(p.mobile) + '</td>' +
+          '<td>' + esc(p.email) + '</td>' +
+          '<td>' + esc(p.college) + '</td>' +
+          '<td>' + pill + '</td>' +
+          '<td>' + esc(fmtDate(p.nameUpdatedAt)) + '</td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+  }
+
+  function renderDbStatus(dbStatus) {
+    if (!dbBadge || !dbStatus) return;
+    if (dbStatus.mode === 'supabase') {
+      dbBadge.className = 'pill live';
+      dbBadge.textContent = 'DB: Supabase Live';
+      dbBadge.title = dbStatus.message || 'Connected to Supabase';
+    } else {
+      dbBadge.className = 'pill offline';
+      dbBadge.textContent = 'DB: Local Fallback';
+      dbBadge.title = dbStatus.message || 'Run supabase_schema.sql in Supabase SQL Editor';
+    }
+  }
+
+  var lastLevelsSignature = '';
+  function renderLevels() {
+    if (!latestSnapshot || !levelsTbody) return;
+    var lvls = latestSnapshot.levels || [];
+    var sig = JSON.stringify(lvls);
+    if (sig === lastLevelsSignature) return;
+    lastLevelsSignature = sig;
+    if (!lvls.length) {
+      levelsTbody.innerHTML = '<tr><td colspan="5" class="empty-note">No levels loaded in DB yet.</td></tr>';
+      return;
+    }
+    levelsTbody.innerHTML = lvls
+      .map(function (l) {
+        return (
+          '<tr>' +
+          '<td><code>LEVEL ' + esc(l.level_number) + '</code></td>' +
+          '<td><b>' + esc(l.title) + '</b></td>' +
+          '<td><span class="pill live">' + esc(l.stamp) + '</span></td>' +
+          '<td>' + esc(l.pageCount) + ' pages</td>' +
+          '<td>' + esc(l.questionCount) + ' questions</td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+  }
+
+  function applySnapshot(snap) {
+    latestSnapshot = snap;
+    renderState(snap.eventState);
+    renderDbStatus(snap.dbStatus);
+    renderStats(snap.stats);
+    renderLevels();
+    renderParticipants();
+    renderVisitors();
+    renderSubmissions();
+  }
+
+  function openAdminStream() {
+    if (adminStream) adminStream.close();
+    if (!('EventSource' in window)) return;
+    adminStream = new EventSource('/api/admin/stream');
+    adminStream.addEventListener('snapshot', function (e) {
+      try {
+        applySnapshot(JSON.parse(e.data));
+      } catch (err) {}
+    });
+  }
+
+  function loadDashboard() {
+    fetch('/api/admin/dashboard')
+      .then(function (r) {
+        if (r.status === 401) throw new Error('unauthorized');
+        return r.json();
+      })
+      .then(function (data) {
+        loginView.hidden = true;
+        dashView.hidden = false;
+        applySnapshot(data);
+        openAdminStream();
+      })
+      .catch(function () {
+        dashView.hidden = true;
+        loginView.hidden = false;
+      });
+  }
+
+  function setEventState(nextState) {
+    fetch('/api/admin/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventState: nextState })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.ok) renderState(d.eventState);
+      });
+  }
+
+  if (loginForm) {
+    loginForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      loginErrEl.textContent = '';
+      fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: passcodeEl.value })
+      })
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+        .then(function (res) {
+          if (!res.ok || !res.data.ok) {
+            loginErrEl.textContent = (res.data && res.data.error) || 'Invalid passcode.';
+            return;
+          }
+          passcodeEl.value = '';
+          loadDashboard();
+        })
+        .catch(function () {
+          loginErrEl.textContent = 'Connection failed.';
+        });
+    });
+  }
+
+  if (btnReconnectDb) {
+    btnReconnectDb.addEventListener('click', function () {
+      btnReconnectDb.disabled = true;
+      fetch('/api/admin/reconnect-db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          btnReconnectDb.disabled = false;
+          if (d.ok && d.dbStatus) {
+            renderDbStatus(d.dbStatus);
+            alert('DB Status: ' + d.dbStatus.mode + ' — ' + d.dbStatus.message);
+          }
+        })
+        .catch(function () {
+          btnReconnectDb.disabled = false;
+        });
+    });
+  }
+
+  if (btnStart) btnStart.addEventListener('click', function () { setEventState('started'); });
+  if (btnPause) btnPause.addEventListener('click', function () { setEventState('not_started'); });
+  if (btnClose) btnClose.addEventListener('click', function () { setEventState('closed'); });
+
+  if (btnLogout) {
+    btnLogout.addEventListener('click', function () {
+      if (adminStream) adminStream.close();
+      fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      }).then(function () {
+        dashView.hidden = true;
+        loginView.hidden = false;
+      });
+    });
+  }
+
+  if (addParticipantForm) {
+    addParticipantForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      fetch('/api/admin/participants', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          investigationId: regIdEl.value,
+          name: regNameEl.value,
+          mobile: regMobileEl.value,
+          email: regEmailEl.value,
+          college: regCollegeEl.value
+        })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.ok) {
+            regIdEl.value = '';
+            regNameEl.value = '';
+            regMobileEl.value = '';
+            regEmailEl.value = '';
+            regCollegeEl.value = '';
+          } else {
+            alert(d.error || 'Could not add participant.');
+          }
+        });
+    });
+  }
+
+  if (visitorFilterEl) visitorFilterEl.addEventListener('change', renderVisitors);
+  if (visitorSearchEl) visitorSearchEl.addEventListener('input', renderVisitors);
+  if (subLevelFilterEl) subLevelFilterEl.addEventListener('change', renderSubmissions);
+  if (subSearchEl) subSearchEl.addEventListener('input', renderSubmissions);
+
+  function downloadFile(filename, content, mime) {
+    var blob = new Blob([content], { type: mime });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  if (btnExportJson) {
+    btnExportJson.addEventListener('click', function () {
+      if (!latestSnapshot) return;
+      downloadFile(
+        'ergons-submissions.json',
+        JSON.stringify(latestSnapshot.submissions || [], null, 2),
+        'application/json;charset=utf-8'
+      );
+    });
+  }
+
+  if (btnExportCsv) {
+    btnExportCsv.addEventListener('click', function () {
+      if (!latestSnapshot) return;
+      var csvEscape = function (v) {
+        var s = String(v == null ? '' : v);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
+      var lines = [['Submission ID', 'Investigation ID', 'Name', 'Email', 'Level', 'Submitted At', 'Question ID', 'Question', 'Answer'].map(csvEscape).join(',')];
+      (latestSnapshot.submissions || []).forEach(function (s) {
+        (s.answers || []).forEach(function (a) {
+          lines.push([s.id, s.investigationId || '', s.name, s.email, s.level, s.submittedAt, a.id, a.question, a.answer].map(csvEscape).join(','));
+        });
+      });
+      downloadFile('ergons-submissions.csv', lines.join('\n'), 'text/csv;charset=utf-8');
+    });
+  }
+
+  if (btnClearVisitors) {
+    btnClearVisitors.addEventListener('click', function () {
+      if (!confirm('Clear all visitor history records?')) return;
+      fetch('/api/admin/clear', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: 'visitors' })
+      });
+    });
+  }
+
+  if (btnClearSubs) {
+    btnClearSubs.addEventListener('click', function () {
+      if (!confirm('Delete all submitted answers?')) return;
+      fetch('/api/admin/clear', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: 'submissions' })
+      });
+    });
+  }
+
+  loadDashboard();
+})();

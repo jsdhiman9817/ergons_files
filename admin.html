@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Admin Console — The Ergons Files</title>
+  <link rel="icon" type="image/png" href="assets/ergons-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&display=swap">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+<section class="admin-login" id="login-view">
+  <form class="login-card" id="login-form">
+    <div class="logo-seal">
+      <img src="assets/ergons-logo.png" width="68" height="68" decoding="async" alt="Ergons Community logo">
+    </div>
+    <div class="kicker">Ergons Community · Organizer Desk</div>
+    <h2>/admin Access</h2>
+    <p>Enter the organizer passcode to manage event state, monitor live participants, and review submitted answers.</p>
+    <input type="password" id="passcode" placeholder="Admin passcode" required autocomplete="current-password">
+    <button class="btn" type="submit">Unlock Console</button>
+    <div class="err" id="login-err" role="alert"></div>
+    <a href="index.html">← Back to Case Brief</a>
+  </form>
+</section>
+
+<main class="admin-shell" id="dash-view" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-seal">
+        <img src="assets/ergons-logo.png" width="52" height="52" decoding="async" alt="Ergons Community logo">
+      </div>
+      <div>
+        <div class="kicker">Ergons Community · Command Desk</div>
+        <h1>The Ergons Files — Admin</h1>
+      </div>
+    </div>
+
+    <div class="controls">
+      <span class="state-badge not_started" id="event-state-badge">⏳ NOT STARTED</span>
+      <span class="pill offline" id="db-status-badge" title="Database status">DB: Checking...</span>
+      <button class="btn btn-light" type="button" id="btn-reconnect-db">↻ Sync DB</button>
+      <button class="btn btn-start" type="button" id="btn-start">▶ Start Event</button>
+      <button class="btn btn-pause" type="button" id="btn-pause">⏸ Not Started</button>
+      <button class="btn btn-close" type="button" id="btn-close">■ Close Event</button>
+      <a class="btn btn-light" href="index.html" target="_blank">Open Site ↗</a>
+      <button class="btn btn-light" type="button" id="btn-logout">Logout</button>
+    </div>
+  </header>
+
+  <section class="stats-grid">
+    <div class="stat-card live">
+      <div class="kicker">Live Investigators Now</div>
+      <div class="num" id="stat-live">0</div>
+      <small id="stat-tabs">0 active tab(s)</small>
+    </div>
+    <div class="stat-card">
+      <div class="kicker">Total Unique Visitors</div>
+      <div class="num" id="stat-visitors">0</div>
+      <small id="stat-hits">0 total page visits</small>
+    </div>
+    <div class="stat-card">
+      <div class="kicker">Submitted Answers</div>
+      <div class="num" id="stat-subs">0</div>
+      <small>Persisted on server</small>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="kicker">Database Store (public.levels)</div>
+        <h2>DB Case Levels Summary</h2>
+      </div>
+      <small class="empty-note" id="levels-source-note">Served dynamically from server database</small>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Level</th>
+            <th>Case Title</th>
+            <th>Stamp</th>
+            <th>A4 Pages</th>
+            <th>Questions</th>
+          </tr>
+        </thead>
+        <tbody id="levels-tbody">
+          <tr><td colspan="5" class="empty-note">Loading DB levels...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="kicker">Server Registry</div>
+        <h2>Registered Participants &amp; Investigation IDs</h2>
+      </div>
+      <form class="toolbar" id="add-participant-form">
+        <input type="text" id="reg-id" placeholder="ID (e.g. ERG-2026-004)" required>
+        <input type="text" id="reg-name" placeholder="Name" required>
+        <input type="text" id="reg-mobile" placeholder="Mobile">
+        <input type="text" id="reg-email" placeholder="Email" required>
+        <input type="text" id="reg-college" placeholder="College">
+        <button class="btn btn-start" type="submit">+ Add / Update ID</button>
+      </form>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Investigation ID</th>
+            <th>Name (as on Certificate)</th>
+            <th>Mobile</th>
+            <th>Email</th>
+            <th>College</th>
+            <th>Status</th>
+            <th>Name Updated</th>
+          </tr>
+        </thead>
+        <tbody id="participants-tbody">
+          <tr><td colspan="7" class="empty-note">Loading participant registry...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="kicker">Live Presence &amp; History</div>
+        <h2>Visitor Records</h2>
+      </div>
+      <div class="toolbar">
+        <select id="visitor-filter" aria-label="Filter visitors">
+          <option value="all">All Visitors</option>
+          <option value="live">Live Now Only</option>
+        </select>
+        <input type="text" id="visitor-search" placeholder="Search name, ID, page, IP...">
+        <button class="btn btn-light" type="button" id="btn-clear-visitors">Clear Records</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th>Investigator</th>
+            <th>Current Page</th>
+            <th>First Visit</th>
+            <th>Last Seen</th>
+            <th>Visits</th>
+            <th>IP &amp; Device</th>
+          </tr>
+        </thead>
+        <tbody id="visitors-tbody">
+          <tr><td colspan="7" class="empty-note">Loading visitor records...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="kicker">Participant Responses</div>
+        <h2>Submitted Answers</h2>
+      </div>
+      <div class="toolbar">
+        <select id="sub-level-filter" aria-label="Filter submissions by level">
+          <option value="all_filter">All Levels</option>
+          <option value="1">Level 1</option>
+          <option value="2">Level 2</option>
+          <option value="3">Level 3</option>
+          <option value="4">Level 4</option>
+          <option value="5">Level 5</option>
+          <option value="all">Full Dossier</option>
+        </select>
+        <input type="text" id="sub-search" placeholder="Search participant name/email...">
+        <button class="btn btn-light" type="button" id="btn-export-csv">Export CSV</button>
+        <button class="btn btn-light" type="button" id="btn-export-json">Export JSON</button>
+        <button class="btn btn-light" type="button" id="btn-clear-subs">Clear Submissions</button>
+      </div>
+    </div>
+
+    <div class="submissions-list" id="subs-list">
+      <div class="empty-note">No submissions yet.</div>
+    </div>
+  </section>
+</main>
+
+<script defer src="admin.js"></script>
+</body>
+</html>

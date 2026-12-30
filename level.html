@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Case File — The Ergons Files</title>
+  <link rel="icon" type="image/png" href="assets/ergons-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&family=Caveat:wght@600&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-file="" data-sheet="" data-level="">
+
+<div id="lock-overlay" role="dialog" aria-modal="true" hidden>
+  <div class="jacket">
+    <div class="logo-seal">
+      <img src="assets/ergons-logo.png" width="54" height="54" decoding="async" alt="Ergons Community emblem">
+    </div>
+    <div class="label" id="lock-kicker">Ergons Community · Stand By</div>
+    <h2 id="lock-title">Event Not Started Yet</h2>
+    <div class="stamp" id="lock-stamp">LOCKED</div>
+    <p id="lock-desc">Case files stay sealed until the event starts and your Investigation ID is verified.</p>
+    <a class="btn" id="lock-back-btn" href="index.html">Return to Case Brief</a>
+  </div>
+</div>
+
+<div class="audio-dock">
+  <button id="snd" class="dock-btn" type="button" aria-pressed="false">Sound: off</button>
+  <button id="amb" class="dock-btn" type="button" aria-pressed="false">Desk ambience: off</button>
+</div>
+
+<div class="wrap">
+  <nav class="tabs" aria-label="Case files">
+    <a href="index.html">Case brief</a>
+    <span class="unlocked-tabs" id="unlocked-tabs" hidden>
+      <a href="level-1.html" data-tab-level="1">Level 1 <span class="tab-badge" id="badge-1"></span></a>
+      <a href="level-2.html" data-tab-level="2" hidden>Level 2 <span class="tab-badge" id="badge-2"></span></a>
+      <a href="level-3.html" data-tab-level="3" hidden>Level 3 <span class="tab-badge" id="badge-3"></span></a>
+      <a href="level-4.html" data-tab-level="4" hidden>Level 4 <span class="tab-badge" id="badge-4"></span></a>
+      <a href="level-5.html" data-tab-level="5" hidden>Level 5 <span class="tab-badge" id="badge-5"></span></a>
+    </span>
+  </nav>
+
+  <main class="folder">
+    <div class="folder-tag" id="folder-tag" aria-hidden="true">CASE FILE // ERGONS</div>
+
+    <aside class="side">
+      <div class="label" id="side-level-label">Case File</div>
+      <div class="stamp" id="side-stamp">SEALED</div>
+      <div class="mini-timer">Round closes in <b id="mini-count">10 Jan 2027</b></div>
+      <div id="side-notes"></div>
+      <div class="page-nav-box">
+        <span class="label" id="side-pages-label">Case Pages</span>
+        <div class="page-dots" id="page-dots"></div>
+      </div>
+    </aside>
+
+    <div class="sheet-stage">
+      <div class="sheet-under" aria-hidden="true"></div>
+      <article class="sheet">
+        <div class="brass-fastener" aria-hidden="true"></div>
+        <div class="flip-sheen" aria-hidden="true"></div>
+
+        <div class="a4-header">
+          <span id="sheet-page-label">FORM ERG-A4 // LOADING CASE FILE...</span>
+          <span>210 × 297 MM</span>
+        </div>
+
+        <form class="a4-pages" id="level-pages-root">
+          <div class="a4-page active" data-page="1">
+            <h2>Retrieving Dossier from Server...</h2>
+            <p class="lead">Please stand by while your unlocked case file is loaded from the Ergons database.</p>
+          </div>
+        </form>
+
+        <div class="sheet-footer">
+          <span class="a4-dim" id="sheet-footer-dim">A4 · CASE FILE</span>
+          <div class="footer-nav">
+            <button class="btn btn-secondary" type="button" id="prev-page">← Case brief</button>
+            <button class="btn btn-secondary" type="button" id="next-page">Next page →</button>
+          </div>
+        </div>
+        <button class="page-curl" type="button" aria-label="Hold and drag or click to flip page"></button>
+      </article>
+    </div>
+  </main>
+</div>
+
+<script defer src="guard.js"></script>
+<script defer src="textures.js"></script>
+<script defer src="audio.js"></script>
+<script defer src="app.js"></script>
+</body>
+</html>
