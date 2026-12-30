@@ -1046,53 +1046,31 @@
     fetchStateAndSync();
   }
 
-  function countWords(text) {
-    var trimmed = String(text || '').trim();
-    if (!trimmed) return 0;
-    return trimmed.split(/\s+/).length;
-  }
+  var MAX_ANSWER_CHARS = 200;
 
-  function enforceWordLimit(str, maxWords) {
-    var text = String(str || '');
-    var re = /\S+/g;
-    var count = 0;
-    var m;
-    while ((m = re.exec(text)) !== null) {
-      count++;
-      if (count === maxWords) {
-        var rest = text.slice(m.index + m[0].length);
-        if (/\S/.test(rest)) {
-          return text.slice(0, m.index + m[0].length);
-        }
-        return text;
-      }
-    }
-    return text;
-  }
-
-  function updateWordCounter(ta) {
+  function updateCharCounter(ta) {
     if (!ta || !ta.id) return;
     var wc = document.getElementById('wc-' + ta.id);
     if (!wc) return;
-    var n = countWords(ta.value);
-    wc.textContent = n + '/60 words';
-    wc.classList.toggle('warn', n >= 50 && n < 60);
-    wc.classList.toggle('limit', n >= 60);
+    var n = ta.value.length;
+    wc.textContent = n + '/' + MAX_ANSWER_CHARS;
+    wc.classList.toggle('warn', n >= 170 && n < MAX_ANSWER_CHARS);
+    wc.classList.toggle('limit', n >= MAX_ANSWER_CHARS);
   }
 
   function bindQuestionInputs(scopeEl) {
     (scopeEl || document).querySelectorAll('textarea').forEach(function (t) {
       if (!t.id || t.dataset.bound === '1') return;
       t.dataset.bound = '1';
-      t.value = enforceWordLimit(getSaved('ergons-' + t.id), 60);
-      updateWordCounter(t);
+      t.maxLength = MAX_ANSWER_CHARS;
+      t.value = getSaved('ergons-' + t.id).slice(0, MAX_ANSWER_CHARS);
+      updateCharCounter(t);
       t.addEventListener('input', function () {
-        var limited = enforceWordLimit(t.value, 60);
-        if (limited !== t.value) {
-          t.value = limited;
+        if (t.value.length > MAX_ANSWER_CHARS) {
+          t.value = t.value.slice(0, MAX_ANSWER_CHARS);
         }
         setSaved('ergons-' + t.id, t.value);
-        updateWordCounter(t);
+        updateCharCounter(t);
         updateProgress();
       });
       t.addEventListener('keydown', function (e) {
@@ -1258,7 +1236,7 @@
           var wcSpan = document.createElement('span');
           wcSpan.className = 'q-wc';
           wcSpan.id = 'wc-' + blk.id;
-          wcSpan.textContent = '0/60 words';
+          wcSpan.textContent = '0/200';
           qMeta.appendChild(wcSpan);
           if (isSafeSourceUrl(blk.sourceUrl)) {
             var a = document.createElement('a');
@@ -1276,6 +1254,7 @@
           var ta = document.createElement('textarea');
           ta.id = blk.id;
           ta.rows = blk.rows || 3;
+          ta.maxLength = MAX_ANSWER_CHARS;
           qBlock.appendChild(ta);
           pageDiv.appendChild(qBlock);
         } else if (blk.type === 'submit') {

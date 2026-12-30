@@ -1170,8 +1170,7 @@ async function handleRequest(req, res) {
         if (!Object.hasOwn(qLabelMap, qid)) return;
         const ansText = String(item.answer || '').trim().slice(0, 4000);
         if (ansText.length > 0) {
-          const wordCount = ansText.split(/\s+/).length;
-          if (wordCount > 60 && !overLimitId) overLimitId = qid;
+          if (ansText.length > 200 && !overLimitId) overLimitId = qid;
           answerById.set(qid, {
             id: qid,
             question: String(qLabelMap[qid]).slice(0, 300),
@@ -1183,7 +1182,7 @@ async function handleRequest(req, res) {
       if (overLimitId) {
         return sendJson(res, 400, {
           ok: false,
-          error: 'Each answer must be at most 60 words.'
+          error: 'Each answer must be at most 200 characters.'
         });
       }
 
