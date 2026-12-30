@@ -37,9 +37,12 @@ class ErgonsDB {
     this.secretKey = process.env.SUPABASE_SECRET_KEY || '';
     this.publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY || '';
     this.apiKey = this.secretKey || this.publishableKey;
-    this.mode = 'local_fallback'; // 'supabase' | 'local_fallback'
+    this.mode = this.hasConfig() ? 'supabase' : 'local_fallback'; // 'supabase' | 'local_fallback'
     this.rlsBlocked = false;
-    this.statusMessage = 'Using local data/store.json';
+    this.statusMessage = this.hasConfig()
+      ? 'Connected to Supabase PostgreSQL'
+      : 'Using local data/store.json';
+    this._warmedAt = 0;
   }
 
   hasConfig() {
@@ -316,21 +319,34 @@ class ErgonsDB {
     return null;
   }
 
+  warmUp() {
+    if (this.mode !== 'supabase') return;
+    if (Date.now() - this._warmedAt < 30000) return;
+    this._warmedAt = Date.now();
+    this.request('event_config?id=eq.main&select=id').catch(() => {});
+  }
+
   async refreshAdminData(store) {
     if (this.mode !== 'supabase') return false;
     try {
       const [cfgRes, partRes, visRes, subRes] = await Promise.all([
         this.request('event_config?id=eq.main&select=event_state,updated_at'),
         this.request('participants?select=investigation_id,name,mobile,email,college,verified,name_updated_at,unlocked_level,completed_levels'),
-        this.request('visitors?select=vid,name,email,investigation_id,ip,user_agent,first_seen_at,last_seen_at,current_page,visit_count&order=last_seen_at.desc&limit=80'),
-        this.request('submissions?select=id,vid,investigation_id,name,email,mobile,college,level,answers,submitted_at&order=submitted_at.desc&limit=80')
+        this.request('visitors?select=vid,name,email,investigation_id,ip,user_agent,first_seen_at,last_seen_at,current_page,visit_count&order=last_seen_at.desc&limit=60'),
+        this.request('submissions?select=id,vid,investigation_id,name,email,mobile,college,level,submitted_at&order=submitted_at.desc&limit=60')
       ]);
 
-      if (cfgRes.ok && Array.isArray(cfgRes.data) && cfgRes.data.length > 0) {
+      const errRes = [cfgRes, partRes, visRes, subRes].find((r) => !r.ok);
+      if (errRes) {
+        this.statusMessage = `Supabase read warning (${this.errMsg(errRes, 'HTTP ' + errRes.status)})`;
+        return false;
+      }
+
+      if (Array.isArray(cfgRes.data) && cfgRes.data.length > 0) {
         store.eventState = cfgRes.data[0].event_state || 'not_started';
         store.updatedAt = cfgRes.data[0].updated_at || store.updatedAt;
       }
-      if (partRes.ok && Array.isArray(partRes.data)) {
+      if (Array.isArray(partRes.data)) {
         const mapped = {};
         for (const row of partRes.data) {
           mapped[row.investigation_id] = {
@@ -347,7 +363,7 @@ class ErgonsDB {
         }
         store.participants = mapped;
       }
-      if (visRes.ok && Array.isArray(visRes.data)) {
+      if (visRes.data && Array.isArray(visRes.data)) {
         const visMap = {};
         for (const row of visRes.data) {
           visMap[row.vid] = {
@@ -365,8 +381,63 @@ class ErgonsDB {
         }
         store.visitors = visMap;
       }
-      if (subRes.ok && Array.isArray(subRes.data)) {
+      if (Array.isArray(subRes.data)) {
+        const cachedAnswersById = new Map();
+        (store.submissions || []).forEach((old) => {
+          if (old && old.id && Array.isArray(old.answers)) cachedAnswersById.set(old.id, old.answers);
+        });
         store.submissions = subRes.data.map((row) => ({
+          id: row.id,
+          vid: row.vid || '',
+          investigationId: row.investigation_id || '',
+          name: row.name,
+          email: row.email,
+          mobile: row.mobile || '',
+          college: row.college || '',
+          level: row.level,
+          answers: cachedAnswersById.has(row.id) ? cachedAnswersById.get(row.id) : null,
+          submittedAt: row.submitted_at
+        }));
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async fetchSubmissionById(subId) {
+    if (this.mode !== 'supabase' || !subId) return null;
+    try {
+      const res = await this.request(
+        `submissions?id=eq.${encodeURIComponent(subId)}&select=id,vid,investigation_id,name,email,mobile,college,level,answers,submitted_at&limit=1`
+      );
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        const row = res.data[0];
+        return {
+          id: row.id,
+          vid: row.vid || '',
+          investigationId: row.investigation_id || '',
+          name: row.name,
+          email: row.email,
+          mobile: row.mobile || '',
+          college: row.college || '',
+          level: row.level,
+          answers: Array.isArray(row.answers) ? row.answers : [],
+          submittedAt: row.submitted_at
+        };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async fetchAllSubmissionsForExport() {
+    if (this.mode !== 'supabase') return null;
+    try {
+      const res = await this.request(
+        'submissions?select=id,vid,investigation_id,name,email,mobile,college,level,answers,submitted_at&order=submitted_at.desc&limit=500'
+      );
+      if (res.ok && Array.isArray(res.data)) {
+        return res.data.map((row) => ({
           id: row.id,
           vid: row.vid || '',
           investigationId: row.investigation_id || '',
@@ -379,10 +450,8 @@ class ErgonsDB {
           submittedAt: row.submitted_at
         }));
       }
-      return true;
-    } catch (e) {
-      return false;
-    }
+    } catch (e) {}
+    return null;
   }
 
   errMsg(res, fallback) {

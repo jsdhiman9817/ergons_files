@@ -734,16 +734,16 @@ function ensureLocalReady() {
 
 function ensureDbConnected() {
   ensureLocalReady();
+  if (IS_VERCEL) {
+    // On Vercel Serverless: zero blocking cold-start roundtrip (db.mode initialized in 0ms; levels pre-loaded from bundle)
+    return Promise.resolve();
+  }
   if (!dbInitPromise) {
     dbInitPromise = (async () => {
-      if (IS_VERCEL) {
-        await db.initFast(store, DEFAULT_LEVELS);
-      } else {
-        await db.init(store, DEFAULT_LEVELS);
-      }
+      await db.init(store, DEFAULT_LEVELS);
       const now = Date.now();
       eventConfigSyncedAt = now;
-      adminRefreshedAt = IS_VERCEL ? 0 : now;
+      adminRefreshedAt = now;
       Object.keys(store.participants || {}).forEach((id) => participantSyncedAt.set(id, now));
     })();
   }
@@ -753,7 +753,7 @@ function ensureDbConnected() {
 async function syncEventStateFast(force) {
   await ensureDbConnected();
   if (!IS_VERCEL || db.mode !== 'supabase') return;
-  if (!force && Date.now() - eventConfigSyncedAt < 1200) return;
+  if (!force && Date.now() - eventConfigSyncedAt < 2000) return;
   const cfg = await db.fetchEventConfig();
   if (cfg) {
     store.eventState = cfg.eventState;
@@ -768,7 +768,7 @@ async function ensureFreshParticipant(invId, force) {
     return Object.hasOwn(store.participants, invId) ? store.participants[invId] : null;
   }
   const lastAt = participantSyncedAt.get(invId) || 0;
-  if (!force && Object.hasOwn(store.participants, invId) && Date.now() - lastAt < 3000) {
+  if (!force && Object.hasOwn(store.participants, invId) && Date.now() - lastAt < 8000) {
     return store.participants[invId];
   }
   const fresh = await db.fetchParticipantById(invId);
@@ -807,15 +807,11 @@ async function handleRequest(req, res) {
   }
 
   if (reqLevelNum > 0) {
-    await syncEventStateFast(false);
-    const earlySess = getParticipantSession(req);
-    if (earlySess && !Object.hasOwn(store.participants, earlySess.invId)) {
-      await ensureFreshParticipant(earlySess.invId, true);
-    } else if (IS_VERCEL && db.mode === 'supabase') {
-      const cookies = parseCookies(req);
-      const tok = verifyToken(cookies.ergons_inv);
-      if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
-    }
+    const tok = (IS_VERCEL && db.mode === 'supabase') ? verifyToken(parseCookies(req).ergons_inv) : null;
+    await Promise.all([
+      syncEventStateFast(false),
+      tok && tok.invId ? ensureFreshParticipant(tok.invId, false) : Promise.resolve(null)
+    ]);
     return serveStatic(req, res, pathname);
   }
 
@@ -832,11 +828,11 @@ async function handleRequest(req, res) {
   try {
     // Public: Current event state + participant verification state (+ unlocked DB question metadata only when verified & live)
     if (req.method === 'GET' && pathname === '/api/state') {
-      await syncEventStateFast(false);
-      if (IS_VERCEL && db.mode === 'supabase') {
-        const tok = verifyToken(parseCookies(req).ergons_inv);
-        if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
-      }
+      const tok = (IS_VERCEL && db.mode === 'supabase') ? verifyToken(parseCookies(req).ergons_inv) : null;
+      await Promise.all([
+        syncEventStateFast(false),
+        tok && tok.invId ? ensureFreshParticipant(tok.invId, false) : Promise.resolve(null)
+      ]);
       const sess = getParticipantSession(req);
       const canRevealMeta = isEventActive() && sess && sess.nameReady;
       const unlocked = canRevealMeta ? (sess.profile.unlockedLevel || 1) : 0;
@@ -875,11 +871,11 @@ async function handleRequest(req, res) {
     // Gated: Fetch a single level's full DB data strictly when event is active, ID verified, and level unlocked
     const levelMatch = req.method === 'GET' && pathname.match(/^\/api\/level\/([1-5])$/);
     if (levelMatch) {
-      await syncEventStateFast(false);
-      if (IS_VERCEL && db.mode === 'supabase') {
-        const tok = verifyToken(parseCookies(req).ergons_inv);
-        if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
-      }
+      const tok = (IS_VERCEL && db.mode === 'supabase') ? verifyToken(parseCookies(req).ergons_inv) : null;
+      await Promise.all([
+        syncEventStateFast(false),
+        tok && tok.invId ? ensureFreshParticipant(tok.invId, false) : Promise.resolve(null)
+      ]);
       const lvlNum = parseInt(levelMatch[1], 10);
       if (store.eventState === 'closed' || (store.eventState === 'started' && Date.now() >= CASE_DEADLINE_MS)) {
         return sendJson(res, 403, { ok: false, error: 'Event is closed.' });
@@ -913,15 +909,16 @@ async function handleRequest(req, res) {
       if (!rawId) {
         return sendJson(res, 400, { ok: false, error: 'Please enter your Investigation ID.' });
       }
-      await syncEventStateFast(false);
+      const [, participant] = await Promise.all([
+        syncEventStateFast(false),
+        ensureFreshParticipant(rawId, true)
+      ]);
       if (store.eventState === 'closed' || (store.eventState === 'started' && Date.now() >= CASE_DEADLINE_MS)) {
         return sendJson(res, 403, { ok: false, error: 'Event is closed.' });
       }
       if (!isEventActive()) {
         return sendJson(res, 403, { ok: false, error: 'Event has not started yet.' });
       }
-
-      const participant = await ensureFreshParticipant(rawId, true);
       if (!participant) {
         return sendJson(res, 404, {
           ok: false,
@@ -929,17 +926,16 @@ async function handleRequest(req, res) {
         });
       }
 
+      const wasVerified = Boolean(participant.verified);
       participant.verified = true;
       participantSyncedAt.set(participant.investigationId, Date.now());
-      const vRec = body.vid
-        ? recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false, true)
-        : null;
+      if (body.vid) {
+        recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false, true);
+      }
       scheduleSave();
-      if (IS_VERCEL) {
-        await Promise.all([db.upsertParticipant(participant), vRec ? db.upsertVisitor(vRec) : Promise.resolve()]);
-      } else {
-        db.upsertParticipant(participant);
-        if (vRec) db.upsertVisitor(vRec);
+      if (!wasVerified) {
+        if (IS_VERCEL) await db.upsertParticipant(participant);
+        else db.upsertParticipant(participant);
       }
       broadcastAdminSnapshot();
 
@@ -972,15 +968,17 @@ async function handleRequest(req, res) {
 
     // Authenticated Participant: Save certificate name & unlock levels (requires signed session cookie)
     if (req.method === 'POST' && pathname === '/api/participant/save-name') {
-      await syncEventStateFast(false);
-      if (!isEventActive()) {
-        return sendJson(res, 403, { ok: false, error: 'Event is not active.' });
-      }
       const tokCheck = verifyToken(parseCookies(req).ergons_inv);
       if (!tokCheck || !tokCheck.invId) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID first.' });
       }
-      const participant = await ensureFreshParticipant(tokCheck.invId, false);
+      const [, participant] = await Promise.all([
+        syncEventStateFast(false),
+        ensureFreshParticipant(tokCheck.invId, false)
+      ]);
+      if (!isEventActive()) {
+        return sendJson(res, 403, { ok: false, error: 'Event is not active.' });
+      }
       if (!participant || !participant.verified) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID first.' });
       }
@@ -997,16 +995,12 @@ async function handleRequest(req, res) {
       if (!participant.unlockedLevel) participant.unlockedLevel = 1;
       if (!Array.isArray(participant.completedLevels)) participant.completedLevels = [];
       participantSyncedAt.set(participant.investigationId, Date.now());
-      const vRec = body.vid
-        ? recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false, true)
-        : null;
-      scheduleSave();
-      if (IS_VERCEL) {
-        await Promise.all([db.upsertParticipant(participant), vRec ? db.upsertVisitor(vRec) : Promise.resolve()]);
-      } else {
-        db.upsertParticipant(participant);
-        if (vRec) db.upsertVisitor(vRec);
+      if (body.vid) {
+        recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false, true);
       }
+      scheduleSave();
+      if (IS_VERCEL) await db.upsertParticipant(participant);
+      else db.upsertParticipant(participant);
       broadcastAdminSnapshot();
 
       const token = signToken({
@@ -1124,7 +1118,14 @@ async function handleRequest(req, res) {
 
     // Public: Submit answers (enforces active event/deadline, verified session, and sequential unlock order)
     if (req.method === 'POST' && pathname === '/api/submit') {
-      await syncEventStateFast(false);
+      const tokCheck = verifyToken(parseCookies(req).ergons_inv);
+      if (!tokCheck || !tokCheck.invId || !tokCheck.nameReady) {
+        return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name on the Case Brief first.' });
+      }
+      const [, p] = await Promise.all([
+        syncEventStateFast(false),
+        ensureFreshParticipant(tokCheck.invId, false)
+      ]);
       if (!isEventActive()) {
         return sendJson(res, 403, {
           ok: false,
@@ -1133,12 +1134,6 @@ async function handleRequest(req, res) {
             : 'Event has not started yet.'
         });
       }
-
-      const tokCheck = verifyToken(parseCookies(req).ergons_inv);
-      if (!tokCheck || !tokCheck.invId || !tokCheck.nameReady) {
-        return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name on the Case Brief first.' });
-      }
-      const p = await ensureFreshParticipant(tokCheck.invId, false);
       if (!p || !p.verified || !p.nameUpdatedAt) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name on the Case Brief first.' });
       }
@@ -1212,20 +1207,18 @@ async function handleRequest(req, res) {
       p.unlockedLevel = Math.max(unlocked, Math.min(5, lvlNum + 1));
       participantSyncedAt.set(p.investigationId, Date.now());
 
-      const vRec = vid
-        ? recordVisitor(vid, req, `level-${lvlNum}.html`, p.name, p.email, p.investigationId, false, true)
-        : null;
+      if (vid) {
+        recordVisitor(vid, req, `level-${lvlNum}.html`, p.name, p.email, p.investigationId, false, true);
+      }
       flushStoreAsync();
       if (IS_VERCEL) {
         await Promise.all([
           db.insertSubmission(entry),
-          db.upsertParticipant(p),
-          vRec ? db.upsertVisitor(vRec) : Promise.resolve()
+          db.upsertParticipant(p)
         ]);
       } else {
         db.insertSubmission(entry);
         db.upsertParticipant(p);
-        if (vRec) db.upsertVisitor(vRec);
       }
       broadcastAdminSnapshot();
 
@@ -1252,6 +1245,7 @@ async function handleRequest(req, res) {
       if (!crypto.timingSafeEqual(sha256Buf(key), sha256Buf(ADMIN_KEY))) {
         return sendJson(res, 401, { ok: false, error: 'Invalid admin passcode.' });
       }
+      db.warmUp();
       const token = signToken({
         role: 'admin',
         jti: crypto.randomBytes(12).toString('hex'),
@@ -1282,8 +1276,36 @@ async function handleRequest(req, res) {
       if (!isAdminAuthenticated(req)) {
         return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
       }
-      await ensureAdminSnapshotFresh(false);
+      await ensureAdminSnapshotFresh(parsedUrl.searchParams.get('fresh') === '1');
       return sendJson(res, 200, Object.assign({ ok: true }, buildAdminSnapshot()));
+    }
+
+    // Admin: Lazy-load full answers for one submission (for Eye icon modal)
+    const subDetailMatch = req.method === 'GET' && pathname.match(/^\/api\/admin\/submissions\/([^/]+)$/);
+    if (subDetailMatch) {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      const subId = decodeURIComponent(subDetailMatch[1]);
+      if (subId === 'export') {
+        const exported = await db.fetchAllSubmissionsForExport();
+        const rows = exported || store.submissions;
+        if (exported) store.submissions = exported;
+        return sendJson(res, 200, { ok: true, submissions: rows });
+      }
+      let found = (store.submissions || []).find((s) => s.id === subId);
+      if (!found || !Array.isArray(found.answers)) {
+        const remote = await db.fetchSubmissionById(subId);
+        if (remote) {
+          found = remote;
+          const idx = (store.submissions || []).findIndex((s) => s.id === subId);
+          if (idx >= 0) store.submissions[idx] = remote;
+        }
+      }
+      if (!found) {
+        return sendJson(res, 404, { ok: false, error: 'Submission not found.' });
+      }
+      return sendJson(res, 200, { ok: true, submission: found });
     }
 
     // Admin: SSE live stream
@@ -1334,7 +1356,9 @@ async function handleRequest(req, res) {
         return sendJson(res, 400, { ok: false, error: 'Investigation ID, Name, and Email are required.' });
       }
 
-      const existing = await ensureFreshParticipant(id, false);
+      const existing = Object.hasOwn(store.participants, id)
+        ? store.participants[id]
+        : await ensureFreshParticipant(id, false);
       const prevParticipant = existing ? Object.assign({}, existing) : null;
       const nextParticipant = {
         investigationId: id,

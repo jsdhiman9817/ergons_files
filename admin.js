@@ -172,21 +172,41 @@
     subsTbody.innerHTML = items
       .map(function (s) {
         var lvlLabel = s.level === 'all' ? 'Full Dossier' : 'Level ' + s.level;
-        var filledCount = (s.answers || []).filter(function (a) { return (a.answer || '').trim().length > 0; }).length;
-        var totalCount = (s.answers || []).length || filledCount;
+        var ansLabel = 'Ready to view';
+        if (Array.isArray(s.answers)) {
+          var filledCount = s.answers.filter(function (a) { return (a.answer || '').trim().length > 0; }).length;
+          var totalCount = s.answers.length || filledCount;
+          ansLabel = filledCount + '/' + totalCount + ' answered';
+        }
         return (
           '<tr>' +
           '<td><code>' + esc(s.investigationId || '—') + '</code></td>' +
           '<td><b>' + esc(s.name) + '</b><br><small>' + esc(s.email) + '</small></td>' +
           '<td>' + esc(s.college || '—') + '</td>' +
           '<td><span class="pill live">' + esc(lvlLabel) + '</span></td>' +
-          '<td>' + esc(filledCount) + '/' + esc(totalCount) + ' answered</td>' +
+          '<td>' + esc(ansLabel) + '</td>' +
           '<td>' + esc(fmtDate(s.submittedAt)) + '</td>' +
           '<td><button type="button" class="btn-eye" data-view-sub="' + esc(s.id) + '" title="View submitted answers" aria-label="View answers for ' + esc(s.name) + '">' + eyeSvg + '</button></td>' +
           '</tr>'
         );
       })
       .join('');
+  }
+
+  function renderSubmissionAnswersInModal(sub) {
+    if (!subModalBody) return;
+    var qaHtml = (sub.answers || [])
+      .map(function (a) {
+        var ans = (a.answer || '').trim();
+        return (
+          '<div class="qa-item">' +
+          '<b>' + esc(a.question || a.id) + '</b>' +
+          '<pre>' + esc(ans || '(blank)') + '</pre>' +
+          '</div>'
+        );
+      })
+      .join('');
+    subModalBody.innerHTML = qaHtml || '<div class="empty-note">No answers recorded in this submission.</div>';
   }
 
   function openSubmissionModal(subId) {
@@ -200,21 +220,30 @@
     if (subModalTitle) {
       subModalTitle.textContent = (sub.name || 'Participant') + ' (' + (sub.email || '') + ')';
     }
-    if (subModalBody) {
-      var qaHtml = (sub.answers || [])
-        .map(function (a) {
-          var ans = (a.answer || '').trim();
-          return (
-            '<div class="qa-item">' +
-            '<b>' + esc(a.question || a.id) + '</b>' +
-            '<pre>' + esc(ans || '(blank)') + '</pre>' +
-            '</div>'
-          );
-        })
-        .join('');
-      subModalBody.innerHTML = qaHtml || '<div class="empty-note">No answers recorded in this submission.</div>';
-    }
     subModal.hidden = false;
+
+    if (Array.isArray(sub.answers)) {
+      renderSubmissionAnswersInModal(sub);
+      return;
+    }
+    if (subModalBody) {
+      subModalBody.innerHTML = '<div class="empty-note">Loading answers from database...</div>';
+    }
+    fetch('/api/admin/submissions/' + encodeURIComponent(subId))
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && d.submission && Array.isArray(d.submission.answers)) {
+          sub.answers = d.submission.answers;
+          renderSubmissionAnswersInModal(sub);
+          lastSubmissionsSignature = '';
+          renderSubmissions();
+        } else if (subModalBody) {
+          subModalBody.innerHTML = '<div class="empty-note">Could not load submission answers.</div>';
+        }
+      })
+      .catch(function () {
+        if (subModalBody) subModalBody.innerHTML = '<div class="empty-note">Network error loading answers.</div>';
+      });
   }
 
   function closeSubmissionModal() {
@@ -388,6 +417,15 @@
   }
 
   function applySnapshot(snap) {
+    if (latestSnapshot && Array.isArray(latestSnapshot.submissions) && Array.isArray(snap.submissions)) {
+      var ansCache = {};
+      latestSnapshot.submissions.forEach(function (old) {
+        if (old && old.id && Array.isArray(old.answers)) ansCache[old.id] = old.answers;
+      });
+      snap.submissions.forEach(function (cur) {
+        if (cur && !Array.isArray(cur.answers) && ansCache[cur.id]) cur.answers = ansCache[cur.id];
+      });
+    }
     latestSnapshot = snap;
     renderState(snap.eventState);
     renderDbStatus(snap.dbStatus);
@@ -425,7 +463,7 @@
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (data) { if (data) applySnapshot(data); })
           .catch(function () {});
-      }, isServerless ? 5000 : 15000);
+      }, isServerless ? 15000 : 20000);
     }
   }
 
@@ -612,32 +650,51 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
+  function ensureExportSubmissions() {
+    var list = (latestSnapshot && latestSnapshot.submissions) || [];
+    var needsFetch = list.some(function (s) { return !Array.isArray(s.answers); });
+    if (!needsFetch) return Promise.resolve(list);
+    return fetch('/api/admin/submissions/export')
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && Array.isArray(d.submissions)) {
+          if (latestSnapshot) latestSnapshot.submissions = d.submissions;
+          return d.submissions;
+        }
+        return list;
+      });
+  }
+
   if (btnExportJson) {
     btnExportJson.addEventListener('click', function () {
       if (!latestSnapshot) return;
-      downloadFile(
-        'ergons-submissions.json',
-        JSON.stringify(latestSnapshot.submissions || [], null, 2),
-        'application/json;charset=utf-8'
-      );
+      ensureExportSubmissions().then(function (rows) {
+        downloadFile(
+          'ergons-submissions.json',
+          JSON.stringify(rows || [], null, 2),
+          'application/json;charset=utf-8'
+        );
+      });
     });
   }
 
   if (btnExportCsv) {
     btnExportCsv.addEventListener('click', function () {
       if (!latestSnapshot) return;
-      var csvEscape = function (v) {
-        var s = String(v == null ? '' : v);
-        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-        return '"' + s.replace(/"/g, '""') + '"';
-      };
-      var lines = [['Submission ID', 'Investigation ID', 'Name', 'Email', 'Level', 'Submitted At', 'Question ID', 'Question', 'Answer'].map(csvEscape).join(',')];
-      (latestSnapshot.submissions || []).forEach(function (s) {
-        (s.answers || []).forEach(function (a) {
-          lines.push([s.id, s.investigationId || '', s.name, s.email, s.level, s.submittedAt, a.id, a.question, a.answer].map(csvEscape).join(','));
+      ensureExportSubmissions().then(function (rows) {
+        var csvEscape = function (v) {
+          var s = String(v == null ? '' : v);
+          if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+          return '"' + s.replace(/"/g, '""') + '"';
+        };
+        var lines = [['Submission ID', 'Investigation ID', 'Name', 'Email', 'Level', 'Submitted At', 'Question ID', 'Question', 'Answer'].map(csvEscape).join(',')];
+        (rows || []).forEach(function (s) {
+          (s.answers || []).forEach(function (a) {
+            lines.push([s.id, s.investigationId || '', s.name, s.email, s.level, s.submittedAt, a.id, a.question, a.answer].map(csvEscape).join(','));
+          });
         });
+        downloadFile('ergons-submissions.csv', lines.join('\n'), 'text/csv;charset=utf-8');
       });
-      downloadFile('ergons-submissions.csv', lines.join('\n'), 'text/csv;charset=utf-8');
     });
   }
 
