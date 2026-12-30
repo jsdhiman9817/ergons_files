@@ -415,6 +415,32 @@ function getClientIp(req) {
   return req.socket.remoteAddress || 'unknown';
 }
 
+function generateRandomInvestigationId(existingMap) {
+  const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+  const digits = '23456789';
+  const all = letters + digits;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const chars = [
+      letters[crypto.randomInt(letters.length)],
+      digits[crypto.randomInt(digits.length)],
+      letters[crypto.randomInt(letters.length)],
+      digits[crypto.randomInt(digits.length)],
+      all[crypto.randomInt(all.length)]
+    ];
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(i + 1);
+      const tmp = chars[i];
+      chars[i] = chars[j];
+      chars[j] = tmp;
+    }
+    const candidate = 'ERG-' + chars.join('');
+    if (!existingMap || !Object.hasOwn(existingMap, candidate)) {
+      return candidate;
+    }
+  }
+  return 'ERG-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+}
+
 function isValidVid(vid) {
   return typeof vid === 'string' && /^inv_[a-z0-9_]{6,48}$/i.test(vid);
 }
@@ -1348,21 +1374,24 @@ async function handleRequest(req, res) {
       return;
     }
 
-    // Admin: Add / Update Registered Participant ID
+    // Admin: Add / Update Registered Participant ID (blank ID auto-generates random alphanumeric ID)
     if (req.method === 'POST' && pathname === '/api/admin/participants') {
       if (!isAdminAuthenticated(req)) {
         return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
       }
       await ensureDbConnected();
       const body = await readJsonBody(req);
-      const id = String(body.investigationId || '').trim().toUpperCase().slice(0, 64);
+      let id = String(body.investigationId || '').trim().toUpperCase().slice(0, 64);
       const name = String(body.name || '').trim().slice(0, 80);
       const mobile = String(body.mobile || '').trim().slice(0, 32);
       const email = String(body.email || '').trim().slice(0, 120);
       const college = String(body.college || '').trim().slice(0, 140);
 
-      if (!id || !name || !email) {
-        return sendJson(res, 400, { ok: false, error: 'Investigation ID, Name, and Email are required.' });
+      if (!name || !email) {
+        return sendJson(res, 400, { ok: false, error: 'Name and Email are required.' });
+      }
+      if (!id) {
+        id = generateRandomInvestigationId(store.participants);
       }
 
       const existing = Object.hasOwn(store.participants, id)
@@ -1395,6 +1424,105 @@ async function handleRequest(req, res) {
       broadcastParticipantChanged(id);
       broadcastAdminSnapshot();
       return sendJson(res, 200, { ok: true, participant: store.participants[id] });
+    }
+
+    // Admin: Bulk CSV Import with automatic random alphanumeric ID generation (e.g. ERG-H3J7K)
+    if (req.method === 'POST' && pathname === '/api/admin/participants/bulk') {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      await ensureDbConnected();
+      if (IS_VERCEL && db.mode === 'supabase') {
+        await ensureAdminSnapshotFresh(false);
+      }
+      const body = await readJsonBody(req, 1024 * 1024);
+      const rows = Array.isArray(body.rows) ? body.rows.slice(0, 500) : [];
+      if (!rows.length) {
+        return sendJson(res, 400, { ok: false, error: 'No valid CSV participant rows provided.' });
+      }
+
+      const emailToId = new Map();
+      Object.values(store.participants || {}).forEach((p) => {
+        if (p && p.email) emailToId.set(String(p.email).trim().toLowerCase(), p.investigationId);
+      });
+
+      const stagedMap = Object.assign({}, store.participants);
+      const upserts = [];
+      let created = 0;
+      let updated = 0;
+      let skipped = 0;
+
+      for (const raw of rows) {
+        if (!raw || typeof raw !== 'object') {
+          skipped++;
+          continue;
+        }
+        const name = String(raw.name || '').trim().slice(0, 80);
+        const email = String(raw.email || '').trim().slice(0, 120);
+        const mobile = String(raw.mobile || '').trim().slice(0, 32);
+        const college = String(raw.college || '').trim().slice(0, 140);
+        let id = String(raw.investigationId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 64);
+
+        if (!name || !email) {
+          skipped++;
+          continue;
+        }
+
+        const emailKey = email.toLowerCase();
+        if (!id && emailToId.has(emailKey)) {
+          id = emailToId.get(emailKey);
+        }
+        if (!id) {
+          id = generateRandomInvestigationId(stagedMap);
+        }
+
+        const existing = Object.hasOwn(stagedMap, id) ? stagedMap[id] : null;
+        if (existing) updated++;
+        else created++;
+
+        const rec = {
+          investigationId: id,
+          name,
+          mobile: mobile || (existing ? existing.mobile : '—') || '—',
+          email,
+          college: college || (existing ? existing.college : '—') || '—',
+          verified: existing ? Boolean(existing.verified) : false,
+          nameUpdatedAt: existing ? existing.nameUpdatedAt : null,
+          unlockedLevel: existing ? (existing.unlockedLevel || 1) : 1,
+          completedLevels: existing && Array.isArray(existing.completedLevels) ? existing.completedLevels : []
+        };
+        stagedMap[id] = rec;
+        emailToId.set(emailKey, id);
+        upserts.push(rec);
+      }
+
+      if (!upserts.length) {
+        return sendJson(res, 400, { ok: false, error: 'No rows had both Name and Email columns.' });
+      }
+
+      const dbRes = await db.upsertParticipantsBatch(upserts);
+      if (dbRes && !dbRes.ok) {
+        return sendJson(res, 502, {
+          ok: false,
+          error: 'Could not import CSV participants to Supabase: ' + dbRes.error
+        });
+      }
+
+      const now = Date.now();
+      upserts.forEach((p) => {
+        store.participants[p.investigationId] = p;
+        participantSyncedAt.set(p.investigationId, now);
+      });
+      adminRefreshedAt = 0;
+      flushStoreAsync();
+      broadcastAdminSnapshot();
+      return sendJson(res, 200, {
+        ok: true,
+        created,
+        updated,
+        skipped,
+        participants: upserts
+      });
     }
 
     // Admin: Delete Participant Session & Reset All Progress for an Investigation ID

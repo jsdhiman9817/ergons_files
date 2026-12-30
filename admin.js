@@ -39,6 +39,12 @@
   var regMobileEl = document.getElementById('reg-mobile');
   var regEmailEl = document.getElementById('reg-email');
   var regCollegeEl = document.getElementById('reg-college');
+  var btnRandId = document.getElementById('btn-rand-id');
+  var btnUploadCsv = document.getElementById('btn-upload-csv');
+  var btnSampleCsv = document.getElementById('btn-sample-csv');
+  var btnExportIdsCsv = document.getElementById('btn-export-ids-csv');
+  var csvFileInput = document.getElementById('csv-file-input');
+  var csvStatusEl = document.getElementById('csv-status');
 
   var subLevelFilterEl = document.getElementById('sub-level-filter');
   var subSearchEl = document.getElementById('sub-search');
@@ -630,6 +636,213 @@
           }
           alert('Network error while saving participant.');
         });
+    });
+  }
+
+  function generateClientRandomId() {
+    var letters = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+    var digits = '23456789';
+    var all = letters + digits;
+    var existing = {};
+    ((latestSnapshot && latestSnapshot.participants) || []).forEach(function (p) {
+      if (p && p.investigationId) existing[p.investigationId] = true;
+    });
+    for (var attempt = 0; attempt < 50; attempt++) {
+      var arr = [
+        letters[Math.floor(Math.random() * letters.length)],
+        digits[Math.floor(Math.random() * digits.length)],
+        letters[Math.floor(Math.random() * letters.length)],
+        digits[Math.floor(Math.random() * digits.length)],
+        all[Math.floor(Math.random() * all.length)]
+      ];
+      for (var i = arr.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var t = arr[i];
+        arr[i] = arr[j];
+        arr[j] = t;
+      }
+      var id = 'ERG-' + arr.join('');
+      if (!existing[id]) return id;
+    }
+    return 'ERG-' + Math.random().toString(36).slice(2, 7).toUpperCase();
+  }
+
+  if (btnRandId && regIdEl) {
+    btnRandId.addEventListener('click', function () {
+      regIdEl.value = generateClientRandomId();
+    });
+  }
+
+  function parseCsvRows(text) {
+    var src = String(text || '').replace(/^\uFEFF/, '');
+    var rows = [];
+    var row = [];
+    var field = '';
+    var inQuotes = false;
+
+    for (var i = 0; i < src.length; i++) {
+      var ch = src[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (src[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          field += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          row.push(field.trim());
+          field = '';
+        } else if (ch === '\r' || ch === '\n') {
+          if (ch === '\r' && src[i + 1] === '\n') i++;
+          row.push(field.trim());
+          if (row.some(function (c) { return c.length > 0; })) rows.push(row);
+          row = [];
+          field = '';
+        } else {
+          field += ch;
+        }
+      }
+    }
+    row.push(field.trim());
+    if (row.some(function (c) { return c.length > 0; })) rows.push(row);
+    if (rows.length < 2) return [];
+
+    var headers = rows[0].map(function (h) {
+      return h.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    });
+
+    function findCol(aliases) {
+      for (var a = 0; a < aliases.length; a++) {
+        var idx = headers.indexOf(aliases[a]);
+        if (idx >= 0) return idx;
+      }
+      return -1;
+    }
+
+    var idxId = findCol(['investigationid', 'invid', 'id', 'caseid']);
+    var idxName = findCol(['name', 'fullname', 'studentname', 'participantname', 'investigator']);
+    var idxEmail = findCol(['email', 'emailaddress', 'mail', 'collegeemail']);
+    var idxMobile = findCol(['mobile', 'phone', 'phonenumber', 'contact', 'whatsapp', 'mobilenumber']);
+    var idxCollege = findCol(['college', 'institution', 'university', 'school', 'clg', 'organization']);
+
+    if (idxName < 0 || idxEmail < 0) {
+      return null;
+    }
+
+    var out = [];
+    for (var r = 1; r < rows.length; r++) {
+      var cols = rows[r];
+      var nm = (cols[idxName] || '').trim();
+      var em = (cols[idxEmail] || '').trim();
+      if (!nm && !em) continue;
+      out.push({
+        investigationId: idxId >= 0 ? (cols[idxId] || '').trim() : '',
+        name: nm,
+        email: em,
+        mobile: idxMobile >= 0 ? (cols[idxMobile] || '').trim() : '',
+        college: idxCollege >= 0 ? (cols[idxCollege] || '').trim() : ''
+      });
+    }
+    return out;
+  }
+
+  if (btnUploadCsv && csvFileInput) {
+    btnUploadCsv.addEventListener('click', function () {
+      csvFileInput.value = '';
+      csvFileInput.click();
+    });
+
+    csvFileInput.addEventListener('change', function () {
+      var file = csvFileInput.files && csvFileInput.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var parsed = parseCsvRows(reader.result);
+        if (parsed === null) {
+          alert('CSV header must include at least "name" and "email" columns.');
+          return;
+        }
+        if (!parsed.length) {
+          alert('No participant rows found in this CSV file.');
+          return;
+        }
+        btnUploadCsv.disabled = true;
+        btnUploadCsv.textContent = 'Importing ' + parsed.length + '...';
+        if (csvStatusEl) csvStatusEl.textContent = 'Generating random IDs & saving ' + parsed.length + ' participants...';
+
+        fetch('/api/admin/participants/bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rows: parsed })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            btnUploadCsv.disabled = false;
+            btnUploadCsv.textContent = '📄 Upload CSV';
+            if (!d || !d.ok) {
+              if (csvStatusEl) csvStatusEl.textContent = (d && d.error) || 'CSV import failed.';
+              alert((d && d.error) || 'Could not import CSV.');
+              return;
+            }
+            if (!latestSnapshot) latestSnapshot = { participants: [], stats: {} };
+            if (!Array.isArray(latestSnapshot.participants)) latestSnapshot.participants = [];
+            var mapById = {};
+            latestSnapshot.participants.forEach(function (p) { mapById[p.investigationId] = p; });
+            (d.participants || []).forEach(function (p) { mapById[p.investigationId] = p; });
+            latestSnapshot.participants = Object.keys(mapById).map(function (k) { return mapById[k]; });
+            if (latestSnapshot.stats) {
+              latestSnapshot.stats.totalParticipants = latestSnapshot.participants.length;
+              renderStats(latestSnapshot.stats);
+            }
+            renderParticipants();
+            if (csvStatusEl) {
+              csvStatusEl.textContent =
+                '✓ Imported ' + d.created + ' new random IDs, ' + d.updated + ' updated' +
+                (d.skipped ? ' (' + d.skipped + ' skipped)' : '') + '.';
+            }
+          })
+          .catch(function () {
+            btnUploadCsv.disabled = false;
+            btnUploadCsv.textContent = '📄 Upload CSV';
+            alert('Network error while uploading CSV.');
+          });
+      };
+      reader.readAsText(file);
+    });
+  }
+
+  if (btnSampleCsv) {
+    btnSampleCsv.addEventListener('click', function () {
+      var sample =
+        'name,email,mobile,college\n' +
+        'Ananya Verma,ananya.verma@college.edu,+91 98100 11223,DTU Delhi\n' +
+        'Rohan Kapoor,rohan.kapoor@college.edu,+91 98200 44556,NSUT Delhi\n' +
+        'Priya Nair,priya.nair@college.edu,+91 98300 77889,IIIT Delhi\n';
+      downloadFile('ergons-participants-sample.csv', sample, 'text/csv;charset=utf-8');
+    });
+  }
+
+  if (btnExportIdsCsv) {
+    btnExportIdsCsv.addEventListener('click', function () {
+      if (!latestSnapshot || !Array.isArray(latestSnapshot.participants)) return;
+      var csvEscape = function (v) {
+        var s = String(v == null ? '' : v);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
+      var lines = [['Investigation ID', 'Name', 'Mobile', 'Email', 'College', 'Status'].map(csvEscape).join(',')];
+      latestSnapshot.participants.forEach(function (p) {
+        var status = p.nameUpdatedAt ? ('LVL ' + (p.unlockedLevel || 1)) : (p.verified ? 'ID VERIFIED' : 'PENDING');
+        lines.push([p.investigationId, p.name, p.mobile, p.email, p.college, status].map(csvEscape).join(','));
+      });
+      downloadFile('ergons-investigation-ids.csv', lines.join('\n'), 'text/csv;charset=utf-8');
     });
   }
 

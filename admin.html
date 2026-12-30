@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&display=swap" media="print" data-async-font="1">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&display=swap"></noscript>
-  <link rel="stylesheet" href="admin.css?v=8">
+  <link rel="stylesheet" href="admin.css?v=10">
 </head>
 <body>
 
@@ -101,16 +101,25 @@
       <div>
         <div class="kicker">Server Registry</div>
         <h2>Registered Participants &amp; Investigation IDs</h2>
+        <small class="empty-note" id="csv-status">CSV columns: <code>name, email, mobile, college</code> (blank ID auto-generates random code like <code>ERG-H3J7K</code>)</small>
       </div>
-      <form class="toolbar" id="add-participant-form">
-        <input type="text" id="reg-id" placeholder="ID (e.g. ERG-2026-004)" required>
-        <input type="text" id="reg-name" placeholder="Name" required>
-        <input type="text" id="reg-mobile" placeholder="Mobile">
-        <input type="text" id="reg-email" placeholder="Email" required>
-        <input type="text" id="reg-college" placeholder="College">
-        <button class="btn btn-start" type="submit">+ Add / Update ID</button>
-      </form>
+      <div class="toolbar">
+        <input type="file" id="csv-file-input" accept=".csv,text/csv" hidden>
+        <button class="btn btn-start" type="button" id="btn-upload-csv">📄 Upload CSV</button>
+        <button class="btn btn-light" type="button" id="btn-sample-csv">⬇ Sample CSV</button>
+        <button class="btn btn-light" type="button" id="btn-export-ids-csv">⬇ Export IDs CSV</button>
+      </div>
     </div>
+
+    <form class="toolbar" id="add-participant-form">
+      <input type="text" id="reg-id" placeholder="Auto Random ID (blank = ERG-XXXXX)">
+      <button class="btn btn-light" type="button" id="btn-rand-id" title="Generate random alphanumeric ID">🎲 Random ID</button>
+      <input type="text" id="reg-name" placeholder="Name" required>
+      <input type="text" id="reg-mobile" placeholder="Mobile">
+      <input type="text" id="reg-email" placeholder="Email" required>
+      <input type="text" id="reg-college" placeholder="College">
+      <button class="btn btn-start" type="submit">+ Add / Update ID</button>
+    </form>
 
     <div class="table-wrap">
       <table>
@@ -226,6 +235,6 @@
   </div>
 </div>
 
-<script defer src="admin.js?v=9"></script>
+<script defer src="admin.js?v=10"></script>
 </body>
 </html>

@@ -513,6 +513,42 @@ class ErgonsDB {
     return this.upsertParticipantForced(p);
   }
 
+  async upsertParticipantsBatch(list) {
+    if (this.mode !== 'supabase' || !Array.isArray(list) || !list.length) {
+      return { ok: true, local: true };
+    }
+    try {
+      const payload = list.map((p) => ({
+        investigation_id: p.investigationId,
+        name: p.name,
+        mobile: p.mobile || '—',
+        email: p.email,
+        college: p.college || '—',
+        verified: Boolean(p.verified),
+        name_updated_at: p.nameUpdatedAt || null,
+        unlocked_level: p.unlockedLevel || 1,
+        completed_levels: Array.isArray(p.completedLevels) ? p.completedLevels : []
+      }));
+      for (let i = 0; i < payload.length; i += 250) {
+        const slice = payload.slice(i, i + 250);
+        const res = await this.request('participants?on_conflict=investigation_id', {
+          method: 'POST',
+          headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+          body: JSON.stringify(slice)
+        });
+        if (!res.ok) {
+          const error = this.errMsg(res, 'HTTP ' + res.status);
+          console.error('[DB] upsertParticipantsBatch failed:', error);
+          return { ok: false, error };
+        }
+      }
+      return { ok: true };
+    } catch (e) {
+      console.error('[DB] upsertParticipantsBatch error:', e.message);
+      return { ok: false, error: e.message };
+    }
+  }
+
   async upsertLevelForced(lvl) {
     if (!lvl) return { ok: false, error: 'Missing level' };
     try {
