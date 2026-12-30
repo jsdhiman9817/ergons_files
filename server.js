@@ -497,6 +497,7 @@ function buildAdminSnapshot() {
     eventState: store.eventState,
     updatedAt: store.updatedAt,
     deadline: CASE_DEADLINE,
+    serverless: IS_VERCEL,
     dbStatus: db.getStatus(),
     stats: {
       liveNow: Math.max(liveSet.size, liveCount),
@@ -844,6 +845,7 @@ async function handleRequest(req, res) {
         eventState: store.eventState,
         updatedAt: store.updatedAt,
         deadline: CASE_DEADLINE,
+        serverless: IS_VERCEL,
         serverTime: new Date().toISOString(),
         levelsMeta,
         participant: sess && store.eventState !== 'closed'
@@ -1055,6 +1057,7 @@ async function handleRequest(req, res) {
           updatedAt: store.updatedAt,
           deadline: CASE_DEADLINE
         });
+        writeSse(res, 'serverless', { ok: true });
         res.end();
         return;
       }
@@ -1277,6 +1280,7 @@ async function handleRequest(req, res) {
       }));
       if (IS_VERCEL) {
         writeSse(res, 'snapshot', buildAdminSnapshot());
+        writeSse(res, 'serverless', { ok: true });
         res.end();
         return;
       }
@@ -1326,8 +1330,13 @@ async function handleRequest(req, res) {
       participantSyncedAt.set(id, Date.now());
       adminRefreshedAt = 0;
       flushStoreAsync();
-      if (IS_VERCEL) await db.upsertParticipant(store.participants[id]);
-      else db.upsertParticipant(store.participants[id]);
+      const dbRes = await db.upsertParticipant(store.participants[id]);
+      if (dbRes && !dbRes.ok) {
+        return sendJson(res, 502, {
+          ok: false,
+          error: 'Could not save participant to Supabase: ' + dbRes.error
+        });
+      }
       broadcastAdminSnapshot();
       return sendJson(res, 200, { ok: true, participant: store.participants[id] });
     }
@@ -1348,8 +1357,13 @@ async function handleRequest(req, res) {
       eventConfigSyncedAt = Date.now();
       adminRefreshedAt = 0;
       flushStoreAsync();
-      if (IS_VERCEL) await db.saveEventState(store.eventState, store.updatedAt);
-      else db.saveEventState(store.eventState, store.updatedAt);
+      const dbRes = await db.saveEventState(store.eventState, store.updatedAt);
+      if (dbRes && !dbRes.ok) {
+        return sendJson(res, 502, {
+          ok: false,
+          error: 'Could not save event state to Supabase: ' + dbRes.error
+        });
+      }
       broadcastEventState();
       return sendJson(res, 200, { ok: true, eventState: store.eventState, updatedAt: store.updatedAt });
     }
@@ -1375,14 +1389,16 @@ async function handleRequest(req, res) {
       }
       await ensureDbConnected();
       const body = await readJsonBody(req);
+      let dbRes = { ok: true };
       if (body.target === 'visitors') {
         store.visitors = {};
-        if (IS_VERCEL) await db.clearTable('visitors');
-        else db.clearTable('visitors');
+        dbRes = await db.clearTable('visitors');
       } else if (body.target === 'submissions') {
         store.submissions = [];
-        if (IS_VERCEL) await db.clearTable('submissions');
-        else db.clearTable('submissions');
+        dbRes = await db.clearTable('submissions');
+      }
+      if (dbRes && !dbRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Database clear failed: ' + dbRes.error });
       }
       adminRefreshedAt = 0;
       flushStoreAsync();

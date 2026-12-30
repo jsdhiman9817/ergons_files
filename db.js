@@ -306,8 +306,8 @@ class ErgonsDB {
       const [cfgRes, partRes, visRes, subRes] = await Promise.all([
         this.request('event_config?id=eq.main&select=event_state,updated_at'),
         this.request('participants?select=investigation_id,name,mobile,email,college,verified,name_updated_at,unlocked_level,completed_levels'),
-        this.request('visitors?select=vid,name,email,investigation_id,ip,user_agent,first_seen_at,last_seen_at,current_page,visit_count&order=last_seen_at.desc&limit=150'),
-        this.request('submissions?select=id,vid,investigation_id,name,email,mobile,college,level,answers,submitted_at&order=submitted_at.desc&limit=150')
+        this.request('visitors?select=vid,name,email,investigation_id,ip,user_agent,first_seen_at,last_seen_at,current_page,visit_count&order=last_seen_at.desc&limit=80'),
+        this.request('submissions?select=id,vid,investigation_id,name,email,mobile,college,level,answers,submitted_at&order=submitted_at.desc&limit=80')
       ]);
 
       if (cfgRes.ok && Array.isArray(cfgRes.data) && cfgRes.data.length > 0) {
@@ -369,21 +369,34 @@ class ErgonsDB {
     }
   }
 
+  errMsg(res, fallback) {
+    return (res && res.data && res.data.message) || (res && res.raw) || fallback || 'Supabase request failed';
+  }
+
   async saveEventState(eventState, updatedAt) {
-    if (this.mode !== 'supabase') return;
+    if (this.mode !== 'supabase') return { ok: true, local: true };
     try {
-      await this.request('event_config?on_conflict=id', {
+      const res = await this.request('event_config?on_conflict=id', {
         method: 'POST',
         headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify([{ id: 'main', event_state: eventState, updated_at: updatedAt }])
       });
-    } catch (e) {}
+      if (!res.ok) {
+        const error = this.errMsg(res, 'HTTP ' + res.status);
+        console.error('[DB] saveEventState failed:', error);
+        return { ok: false, error };
+      }
+      return { ok: true };
+    } catch (e) {
+      console.error('[DB] saveEventState error:', e.message);
+      return { ok: false, error: e.message };
+    }
   }
 
   async upsertParticipantForced(p) {
-    if (!p) return;
+    if (!p) return { ok: false, error: 'Missing participant' };
     try {
-      await this.request('participants?on_conflict=investigation_id', {
+      const res = await this.request('participants?on_conflict=investigation_id', {
         method: 'POST',
         headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify([{
@@ -398,18 +411,27 @@ class ErgonsDB {
           completed_levels: Array.isArray(p.completedLevels) ? p.completedLevels : []
         }])
       });
-    } catch (e) {}
+      if (!res.ok) {
+        const error = this.errMsg(res, 'HTTP ' + res.status);
+        console.error('[DB] upsertParticipant failed:', error);
+        return { ok: false, error };
+      }
+      return { ok: true };
+    } catch (e) {
+      console.error('[DB] upsertParticipant error:', e.message);
+      return { ok: false, error: e.message };
+    }
   }
 
   async upsertParticipant(p) {
-    if (this.mode !== 'supabase') return;
+    if (this.mode !== 'supabase') return { ok: true, local: true };
     return this.upsertParticipantForced(p);
   }
 
   async upsertLevelForced(lvl) {
-    if (!lvl) return;
+    if (!lvl) return { ok: false, error: 'Missing level' };
     try {
-      await this.request('levels?on_conflict=level_number', {
+      const res = await this.request('levels?on_conflict=level_number', {
         method: 'POST',
         headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify([{
@@ -422,18 +444,22 @@ class ErgonsDB {
           updated_at: new Date().toISOString()
         }])
       });
-    } catch (e) {}
+      if (!res.ok) return { ok: false, error: this.errMsg(res, 'HTTP ' + res.status) };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
   }
 
   async upsertLevel(lvl) {
-    if (this.mode !== 'supabase') return;
+    if (this.mode !== 'supabase') return { ok: true, local: true };
     return this.upsertLevelForced(lvl);
   }
 
   async upsertVisitor(v) {
-    if (this.mode !== 'supabase' || !v) return;
+    if (this.mode !== 'supabase' || !v) return { ok: true, local: true };
     try {
-      await this.request('visitors?on_conflict=vid', {
+      const res = await this.request('visitors?on_conflict=vid', {
         method: 'POST',
         headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify([{
@@ -449,13 +475,17 @@ class ErgonsDB {
           visit_count: v.visitCount || 1
         }])
       });
-    } catch (e) {}
+      if (!res.ok) return { ok: false, error: this.errMsg(res, 'HTTP ' + res.status) };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
   }
 
   async insertSubmission(s) {
-    if (this.mode !== 'supabase' || !s) return;
+    if (this.mode !== 'supabase' || !s) return { ok: true, local: true };
     try {
-      await this.request('submissions', {
+      const res = await this.request('submissions', {
         method: 'POST',
         headers: this.headers({ Prefer: 'return=minimal' }),
         body: JSON.stringify([{
@@ -471,18 +501,36 @@ class ErgonsDB {
           submitted_at: s.submittedAt
         }])
       });
-    } catch (e) {}
+      if (!res.ok) {
+        const error = this.errMsg(res, 'HTTP ' + res.status);
+        console.error('[DB] insertSubmission failed:', error);
+        return { ok: false, error };
+      }
+      return { ok: true };
+    } catch (e) {
+      console.error('[DB] insertSubmission error:', e.message);
+      return { ok: false, error: e.message };
+    }
   }
 
   async clearTable(table) {
-    if (this.mode !== 'supabase') return;
+    if (this.mode !== 'supabase') return { ok: true, local: true };
     try {
       const col = table === 'visitors' ? 'vid' : 'id';
-      await this.request(`${table}?${col}=not.is.null`, {
+      const res = await this.request(`${table}?${col}=not.is.null`, {
         method: 'DELETE',
         headers: this.headers({ Prefer: 'return=minimal' })
       });
-    } catch (e) {}
+      if (!res.ok) {
+        const error = this.errMsg(res, 'HTTP ' + res.status);
+        console.error('[DB] clearTable failed:', error);
+        return { ok: false, error };
+      }
+      return { ok: true };
+    } catch (e) {
+      console.error('[DB] clearTable error:', e.message);
+      return { ok: false, error: e.message };
+    }
   }
 }
 

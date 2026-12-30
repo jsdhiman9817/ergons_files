@@ -90,6 +90,7 @@
     statSubs.textContent = String(stats.totalSubmissions || 0);
   }
 
+  var lastVisitorsSignature = '';
   function renderVisitors() {
     if (!latestSnapshot || !visitorsTbody) return;
     var mode = visitorFilterEl ? visitorFilterEl.value : 'all';
@@ -101,6 +102,10 @@
       var hay = [v.vid, v.name, v.email, v.investigationId, v.ip, v.currentPage, v.userAgent].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
     });
+
+    var sig = mode + '|' + q + '|' + JSON.stringify(rows);
+    if (sig === lastVisitorsSignature) return;
+    lastVisitorsSignature = sig;
 
     if (!rows.length) {
       visitorsTbody.innerHTML = '<tr><td colspan="7" class="empty-note">No matching visitor records yet.</td></tr>';
@@ -131,6 +136,7 @@
       .join('');
   }
 
+  var lastSubmissionsSignature = '';
   function renderSubmissions() {
     if (!latestSnapshot || !subsListEl) return;
     var lvlFilter = subLevelFilterEl ? subLevelFilterEl.value : 'all_filter';
@@ -142,6 +148,10 @@
       var hay = [s.name, s.email, s.investigationId, s.id, s.level].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
     });
+
+    var sig = lvlFilter + '|' + q + '|' + JSON.stringify(items);
+    if (sig === lastSubmissionsSignature) return;
+    lastSubmissionsSignature = sig;
 
     if (!items.length) {
       subsListEl.innerHTML = '<div class="empty-note">No submitted answers matching this filter yet.</div>';
@@ -178,9 +188,16 @@
       .join('');
   }
 
+  var lastParticipantsSignature = '';
   function renderParticipants() {
     if (!latestSnapshot || !participantsTbody) return;
-    var rows = latestSnapshot.participants || [];
+    var rows = (latestSnapshot.participants || []).slice().sort(function (a, b) {
+      return String(a.investigationId).localeCompare(String(b.investigationId));
+    });
+    var sig = JSON.stringify(rows);
+    if (sig === lastParticipantsSignature) return;
+    lastParticipantsSignature = sig;
+
     if (!rows.length) {
       participantsTbody.innerHTML = '<tr><td colspan="7" class="empty-note">No registered Investigation IDs yet.</td></tr>';
       return;
@@ -195,7 +212,7 @@
             : '<span class="pill offline">PENDING</span>';
         return (
           '<tr>' +
-          '<td><code>' + esc(p.investigationId) + '</code></td>' +
+          '<td><code>' + esc(p.investigationId) + '</code> <button type="button" class="btn btn-light" data-edit-id="' + esc(p.investigationId) + '" style="padding:2px 7px;min-height:24px;font-size:11px;margin-left:4px">Edit</button></td>' +
           '<td><b>' + esc(p.name) + '</b></td>' +
           '<td>' + esc(p.mobile) + '</td>' +
           '<td>' + esc(p.email) + '</td>' +
@@ -206,6 +223,22 @@
         );
       })
       .join('');
+  }
+
+  if (participantsTbody) {
+    participantsTbody.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-edit-id]');
+      if (!btn || !latestSnapshot) return;
+      var id = btn.getAttribute('data-edit-id');
+      var found = (latestSnapshot.participants || []).filter(function (p) { return p.investigationId === id; })[0];
+      if (!found) return;
+      regIdEl.value = found.investigationId || '';
+      regNameEl.value = found.name || '';
+      regMobileEl.value = found.mobile && found.mobile !== '—' ? found.mobile : '';
+      regEmailEl.value = found.email || '';
+      regCollegeEl.value = found.college && found.college !== '—' ? found.college : '';
+      regNameEl.focus();
+    });
   }
 
   function renderDbStatus(dbStatus) {
@@ -259,14 +292,23 @@
   }
 
   var adminPollTimer = null;
-  function openAdminStream() {
-    if (adminStream) adminStream.close();
-    if ('EventSource' in window) {
+  function openAdminStream(isServerless) {
+    if (adminStream) {
+      adminStream.close();
+      adminStream = null;
+    }
+    if (!isServerless && 'EventSource' in window) {
       adminStream = new EventSource('/api/admin/stream');
       adminStream.addEventListener('snapshot', function (e) {
         try {
           applySnapshot(JSON.parse(e.data));
         } catch (err) {}
+      });
+      adminStream.addEventListener('serverless', function () {
+        if (adminStream) {
+          adminStream.close();
+          adminStream = null;
+        }
       });
     }
     if (!adminPollTimer) {
@@ -276,7 +318,7 @@
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (data) { if (data) applySnapshot(data); })
           .catch(function () {});
-      }, 5000);
+      }, isServerless ? 12000 : 15000);
     }
   }
 
@@ -290,7 +332,7 @@
         loginView.hidden = true;
         dashView.hidden = false;
         applySnapshot(data);
-        openAdminStream();
+        openAdminStream(Boolean(data && data.serverless));
       })
       .catch(function () {
         dashView.hidden = true;
@@ -299,6 +341,7 @@
   }
 
   function setEventState(nextState) {
+    [btnStart, btnPause, btnClose].forEach(function (b) { if (b) b.disabled = true; });
     fetch('/api/admin/event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -306,7 +349,17 @@
     })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        if (d.ok) renderState(d.eventState);
+        [btnStart, btnPause, btnClose].forEach(function (b) { if (b) b.disabled = false; });
+        if (d.ok) {
+          renderState(d.eventState);
+          if (latestSnapshot) latestSnapshot.eventState = d.eventState;
+        } else {
+          alert(d.error || 'Could not update event state.');
+        }
+      })
+      .catch(function () {
+        [btnStart, btnPause, btnClose].forEach(function (b) { if (b) b.disabled = false; });
+        alert('Network error updating event state.');
       });
   }
 
@@ -377,6 +430,12 @@
   if (addParticipantForm) {
     addParticipantForm.addEventListener('submit', function (e) {
       e.preventDefault();
+      var submitBtn = addParticipantForm.querySelector('button[type="submit"]');
+      var origLabel = submitBtn ? submitBtn.textContent : '+ Add / Update ID';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Saving...';
+      }
       fetch('/api/admin/participants', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -390,15 +449,41 @@
       })
         .then(function (r) { return r.json(); })
         .then(function (d) {
-          if (d.ok) {
+          if (submitBtn) submitBtn.disabled = false;
+          if (d.ok && d.participant) {
+            if (!latestSnapshot) latestSnapshot = { participants: [], stats: {} };
+            if (!Array.isArray(latestSnapshot.participants)) latestSnapshot.participants = [];
+            var idx = -1;
+            for (var i = 0; i < latestSnapshot.participants.length; i++) {
+              if (latestSnapshot.participants[i].investigationId === d.participant.investigationId) {
+                idx = i;
+                break;
+              }
+            }
+            if (idx >= 0) latestSnapshot.participants[idx] = d.participant;
+            else latestSnapshot.participants.push(d.participant);
+            renderParticipants();
+
             regIdEl.value = '';
             regNameEl.value = '';
             regMobileEl.value = '';
             regEmailEl.value = '';
             regCollegeEl.value = '';
+            if (submitBtn) {
+              submitBtn.textContent = '✓ Saved!';
+              setTimeout(function () { submitBtn.textContent = origLabel; }, 1400);
+            }
           } else {
-            alert(d.error || 'Could not add participant.');
+            if (submitBtn) submitBtn.textContent = origLabel;
+            alert((d && d.error) || 'Could not add/update participant.');
           }
+        })
+        .catch(function () {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = origLabel;
+          }
+          alert('Network error while saving participant.');
         });
     });
   }

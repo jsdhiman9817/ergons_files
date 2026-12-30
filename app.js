@@ -876,6 +876,12 @@
           }
         } catch (err) {}
       });
+      streamSource.addEventListener('serverless', function () {
+        if (streamSource) {
+          streamSource.close();
+          streamSource = null;
+        }
+      });
     }
 
     // Periodic heartbeat & state sync (30s interval to minimize DB writes)
