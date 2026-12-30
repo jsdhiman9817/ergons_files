@@ -256,6 +256,13 @@ nav.tabs a.locked-tab {
   font-variant-numeric: tabular-nums;
 }
 
+#side-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+}
+
 /* Sheet Page Index Dots in Sidebar */
 .page-nav-box {
   margin-top: auto;
