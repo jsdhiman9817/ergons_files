@@ -11,6 +11,7 @@
 
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
@@ -22,14 +23,14 @@ const db = new ErgonsDB(ROOT_DIR);
 
 const PORT = parseInt(process.env.PORT || '4173', 10);
 const HOST = process.env.HOST || '127.0.0.1';
+const IS_VERCEL = Boolean(process.env.VERCEL);
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
 if (!ADMIN_KEY || ADMIN_KEY.length < 8) {
-  console.error('[SECURITY] Fatal: ADMIN_KEY must be set in .env (min 8 chars).');
-  process.exit(1);
+  console.warn('[SECURITY] Warning: ADMIN_KEY is not set in environment variables (min 8 chars required).');
 }
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const TRUST_PROXY = process.env.TRUST_PROXY === '1';
-const DATA_DIR = path.join(ROOT_DIR, 'data');
+const TRUST_PROXY = process.env.TRUST_PROXY === '1' || IS_VERCEL;
+const DATA_DIR = IS_VERCEL ? path.join(os.tmpdir(), 'ergons-data') : path.join(ROOT_DIR, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const CASE_DEADLINE = '2027-01-10T23:59:00+05:30';
 const CASE_DEADLINE_MS = new Date(CASE_DEADLINE).getTime();
@@ -309,6 +310,17 @@ function sendHtml(res, status, html, extraHeaders) {
 }
 
 function readJsonBody(req, maxBytes = 512 * 1024) {
+  if (req.body !== undefined) {
+    if (typeof req.body === 'object' && req.body !== null && !Buffer.isBuffer(req.body)) {
+      return Promise.resolve(req.body);
+    }
+    try {
+      const str = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
+      return Promise.resolve(str ? JSON.parse(str) : {});
+    } catch (e) {
+      return Promise.reject(new Error('Invalid JSON'));
+    }
+  }
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -450,13 +462,19 @@ function getLiveVisitorSet() {
 
 function buildAdminSnapshot() {
   const liveSet = getLiveVisitorSet();
+  const nowMs = Date.now();
   const visitorsList = Object.values(store.visitors)
-    .map((v) => Object.assign({}, v, { isLive: liveSet.has(v.vid) }))
+    .map((v) => {
+      const recentHb = v.lastSeenAt ? (nowMs - new Date(v.lastSeenAt).getTime() < 45000) : false;
+      const isLive = liveSet.has(v.vid) || (IS_VERCEL && recentHb);
+      return Object.assign({}, v, { isLive });
+    })
     .sort((a, b) => {
       if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
       return new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime();
     });
 
+  const liveCount = visitorsList.reduce((acc, v) => acc + (v.isLive ? 1 : 0), 0);
   const totalHits = visitorsList.reduce((acc, v) => acc + (v.visitCount || 1), 0);
   const participantsList = Object.values(store.participants).sort((a, b) =>
     String(a.investigationId).localeCompare(String(b.investigationId))
@@ -477,8 +495,8 @@ function buildAdminSnapshot() {
     deadline: CASE_DEADLINE,
     dbStatus: db.getStatus(),
     stats: {
-      liveNow: liveSet.size,
-      liveTabs: participantStreams.size,
+      liveNow: Math.max(liveSet.size, liveCount),
+      liveTabs: IS_VERCEL ? liveCount : participantStreams.size,
       totalVisitors: visitorsList.length,
       totalHits,
       totalSubmissions: store.submissions.length,
@@ -686,10 +704,38 @@ function isSameOriginRequest(req) {
   return true;
 }
 
-// Store initialized inside startServer() below
+// Lazy singleton initialization for both local Node and Vercel serverless invocations
+let initPromise = null;
+let lastSupabaseSyncAt = 0;
 
-const server = http.createServer(async (req, res) => {
+function ensureInitialized() {
+  if (!initPromise) {
+    initPromise = (async () => {
+      ensureDataStore();
+      loadStaticAssetsIntoCache();
+      await db.init(store, DEFAULT_LEVELS);
+      lastSupabaseSyncAt = Date.now();
+    })();
+  }
+  return initPromise;
+}
+
+async function syncIfServerlessStale(force) {
+  if (!IS_VERCEL) return;
+  if (db.mode !== 'supabase' && db.hasConfig()) {
+    await db.init(store, DEFAULT_LEVELS);
+    lastSupabaseSyncAt = Date.now();
+    return;
+  }
+  if (db.mode === 'supabase' && (force || Date.now() - lastSupabaseSyncAt > 4000)) {
+    await db.init(store, DEFAULT_LEVELS);
+    lastSupabaseSyncAt = Date.now();
+  }
+}
+
+async function handleRequest(req, res) {
   res._req = req;
+  await ensureInitialized();
   let parsedUrl;
   try {
     parsedUrl = new URL(req.url || '/', 'http://localhost');
@@ -697,6 +743,10 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 400, { ok: false, error: 'Malformed URL.' });
   }
   const pathname = parsedUrl.pathname;
+
+  if (IS_VERCEL && (pathname.startsWith('/api/') || isLevelFilePath(pathname) > 0)) {
+    await syncIfServerlessStale(pathname === '/api/admin/dashboard' || pathname === '/api/verify-id' || pathname === '/api/submit');
+  }
 
   if (req.method === 'POST') {
     if (!isSameOriginRequest(req)) {
@@ -802,7 +852,8 @@ const server = http.createServer(async (req, res) => {
         recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false);
       }
       scheduleSave();
-      db.upsertParticipant(participant);
+      if (IS_VERCEL) await db.upsertParticipant(participant);
+      else db.upsertParticipant(participant);
       broadcastAdminSnapshot();
 
       const alreadyNamed = Boolean(participant.nameUpdatedAt);
@@ -858,7 +909,8 @@ const server = http.createServer(async (req, res) => {
         recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false);
       }
       scheduleSave();
-      db.upsertParticipant(participant);
+      if (IS_VERCEL) await db.upsertParticipant(participant);
+      else db.upsertParticipant(participant);
       broadcastAdminSnapshot();
 
       const token = signToken({
@@ -910,6 +962,16 @@ const server = http.createServer(async (req, res) => {
         'Cache-Control': 'no-cache, no-transform',
         'Connection': 'keep-alive'
       }));
+
+      if (IS_VERCEL) {
+        writeSse(res, 'state', {
+          eventState: store.eventState,
+          updatedAt: store.updatedAt,
+          deadline: CASE_DEADLINE
+        });
+        res.end();
+        return;
+      }
 
       participantStreams.set(res, { vid, page });
       writeSse(res, 'state', {
@@ -1035,8 +1097,12 @@ const server = http.createServer(async (req, res) => {
         recordVisitor(vid, req, `level-${lvlNum}.html`, p.name, p.email, p.investigationId, false);
       }
       flushStoreAsync();
-      db.insertSubmission(entry);
-      db.upsertParticipant(p);
+      if (IS_VERCEL) {
+        await Promise.all([db.insertSubmission(entry), db.upsertParticipant(p)]);
+      } else {
+        db.insertSubmission(entry);
+        db.upsertParticipant(p);
+      }
       broadcastAdminSnapshot();
 
       return sendJson(res, 200, {
@@ -1050,6 +1116,9 @@ const server = http.createServer(async (req, res) => {
 
     // Admin: Login (rate-limited + SHA-256 timingSafeEqual)
     if (req.method === 'POST' && pathname === '/api/admin/login') {
+      if (!ADMIN_KEY || ADMIN_KEY.length < 8) {
+        return sendJson(res, 503, { ok: false, error: 'ADMIN_KEY environment variable is not configured on the server.' });
+      }
       const ip = getClientIp(req);
       if (!checkRateLimit('admin-login', ip, 8, 5 * 60 * 1000)) {
         return sendJson(res, 429, { ok: false, error: 'Too many login attempts. Please wait 5 minutes.' });
@@ -1145,7 +1214,8 @@ const server = http.createServer(async (req, res) => {
         completedLevels: existing && Array.isArray(existing.completedLevels) ? existing.completedLevels : []
       };
       flushStoreAsync();
-      db.upsertParticipant(store.participants[id]);
+      if (IS_VERCEL) await db.upsertParticipant(store.participants[id]);
+      else db.upsertParticipant(store.participants[id]);
       broadcastAdminSnapshot();
       return sendJson(res, 200, { ok: true, participant: store.participants[id] });
     }
@@ -1163,7 +1233,8 @@ const server = http.createServer(async (req, res) => {
       store.eventState = nextState;
       store.updatedAt = new Date().toISOString();
       flushStoreAsync();
-      db.saveEventState(store.eventState, store.updatedAt);
+      if (IS_VERCEL) await db.saveEventState(store.eventState, store.updatedAt);
+      else db.saveEventState(store.eventState, store.updatedAt);
       broadcastEventState();
       return sendJson(res, 200, { ok: true, eventState: store.eventState, updatedAt: store.updatedAt });
     }
@@ -1174,6 +1245,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
       }
       const status = await db.init(store, DEFAULT_LEVELS);
+      lastSupabaseSyncAt = Date.now();
       flushStoreAsync();
       broadcastAdminSnapshot();
       return sendJson(res, 200, { ok: true, dbStatus: status });
@@ -1187,10 +1259,12 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       if (body.target === 'visitors') {
         store.visitors = {};
-        db.clearTable('visitors');
+        if (IS_VERCEL) await db.clearTable('visitors');
+        else db.clearTable('visitors');
       } else if (body.target === 'submissions') {
         store.submissions = [];
-        db.clearTable('submissions');
+        if (IS_VERCEL) await db.clearTable('submissions');
+        else db.clearTable('submissions');
       }
       flushStoreAsync();
       broadcastAdminSnapshot();
@@ -1207,15 +1281,18 @@ const server = http.createServer(async (req, res) => {
     console.error('Request error:', err);
     sendJson(res, 500, { ok: false, error: 'Internal server error' });
   }
-});
+}
 
-(async function startServer() {
-  ensureDataStore();
-  loadStaticAssetsIntoCache();
-  await db.init(store, DEFAULT_LEVELS);
-  server.listen(PORT, HOST, () => {
-    console.log(`The Ergons Files server running at http://${HOST}:${PORT}`);
-    console.log(`Admin dashboard at http://${HOST}:${PORT}/admin`);
-    console.log(`Database mode: ${db.getStatus().mode} (${db.getStatus().message})`);
-  });
-})();
+module.exports = handleRequest;
+
+if (require.main === module) {
+  (async function startServer() {
+    await ensureInitialized();
+    const server = http.createServer(handleRequest);
+    server.listen(PORT, HOST, () => {
+      console.log(`The Ergons Files server running at http://${HOST}:${PORT}`);
+      console.log(`Admin dashboard at http://${HOST}:${PORT}/admin`);
+      console.log(`Database mode: ${db.getStatus().mode} (${db.getStatus().message})`);
+    });
+  })();
+}

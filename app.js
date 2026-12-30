@@ -876,19 +876,29 @@
           }
         } catch (err) {}
       });
-    } else {
-      setInterval(function () {
-        fetch('/api/state')
-          .then(function (r) { return r.json(); })
-          .then(function (data) {
-            if (data && data.eventState && data.eventState !== serverEventState) {
-              serverEventState = data.eventState;
-              applyEventStateUI();
-            }
-          })
-          .catch(function () {});
-      }, 3000);
     }
+
+    // Periodic heartbeat & state sync (works seamlessly on serverless platforms too)
+    setInterval(function () {
+      if (document.hidden) return;
+      fetch('/api/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vid: vid, page: currentFile, isNew: false })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data && data.eventState && data.eventState !== serverEventState) {
+            var prev = serverEventState;
+            serverEventState = data.eventState;
+            applyEventStateUI();
+            if (window.ErgonsAudio && prev !== serverEventState) {
+              window.ErgonsAudio.play('stamp');
+            }
+          }
+        })
+        .catch(function () {});
+    }, 15000);
 
     fetch('/api/state')
       .then(function (r) { return r.json(); })

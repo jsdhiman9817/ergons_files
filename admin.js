@@ -254,15 +254,26 @@
     renderSubmissions();
   }
 
+  var adminPollTimer = null;
   function openAdminStream() {
     if (adminStream) adminStream.close();
-    if (!('EventSource' in window)) return;
-    adminStream = new EventSource('/api/admin/stream');
-    adminStream.addEventListener('snapshot', function (e) {
-      try {
-        applySnapshot(JSON.parse(e.data));
-      } catch (err) {}
-    });
+    if ('EventSource' in window) {
+      adminStream = new EventSource('/api/admin/stream');
+      adminStream.addEventListener('snapshot', function (e) {
+        try {
+          applySnapshot(JSON.parse(e.data));
+        } catch (err) {}
+      });
+    }
+    if (!adminPollTimer) {
+      adminPollTimer = setInterval(function () {
+        if (document.hidden || dashView.hidden) return;
+        fetch('/api/admin/dashboard')
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) { if (data) applySnapshot(data); })
+          .catch(function () {});
+      }, 5000);
+    }
   }
 
   function loadDashboard() {
