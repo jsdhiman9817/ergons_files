@@ -272,6 +272,21 @@
           badge.classList.toggle('complete', answered === lvl.questions.length);
         }
       }
+
+      if (currentLevelNum >= 1 && Number(lvl.level) === currentLevelNum) {
+        var totalQs = (lvl.questions || []).length;
+        var remaining = Math.max(0, totalQs - answered);
+        var sBtn = document.querySelector('[data-submit="' + currentLevelNum + '"]');
+        var sMsg = document.getElementById('msg' + currentLevelNum);
+        if (sBtn) sBtn.disabled = st !== 'started' || remaining > 0;
+        if (sMsg && !sMsg.dataset.submitted) {
+          if (remaining > 0) {
+            sMsg.textContent = 'Enter all ' + totalQs + ' answers to submit (' + remaining + ' remaining).';
+          } else {
+            sMsg.textContent = 'All ' + totalQs + ' answers entered — ready to submit.';
+          }
+        }
+      }
     });
   }
 
@@ -301,9 +316,23 @@
     }
 
     var answers = collectLevelAnswers(levelNum);
-    var hasAny = answers.some(function (a) { return a.answer.length > 0; });
-    if (!hasAny) {
-      if (msgEl) msgEl.textContent = 'Please write at least one answer before submitting.';
+    var missing = answers.filter(function (a) { return !a.answer || a.answer.trim().length === 0; });
+    if (missing.length > 0) {
+      if (msgEl) {
+        msgEl.textContent = 'Please enter all ' + answers.length + ' answers before submitting (' + missing.length + ' remaining).';
+      }
+      if (window.ErgonsAudio) window.ErgonsAudio.play('stamp');
+      var firstMissingEl = document.getElementById(missing[0].id);
+      if (firstMissingEl) {
+        var missingPageEl = firstMissingEl.closest('.a4-page');
+        var targetPageNum = missingPageEl ? parseInt(missingPageEl.dataset.page || '1', 10) : 1;
+        if (targetPageNum !== currentPage) {
+          renderPage(targetPageNum, true, targetPageNum < currentPage, false);
+          setTimeout(function () { firstMissingEl.focus(); }, 220);
+        } else {
+          firstMissingEl.focus();
+        }
+      }
       return;
     }
 
@@ -342,6 +371,7 @@
         applyEventStateUI();
 
         var timeStr = new Date(res.data.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (msgEl) msgEl.dataset.submitted = '1';
         if (levelNum < 5) {
           var nextLvl = levelNum + 1;
           if (msgEl) {

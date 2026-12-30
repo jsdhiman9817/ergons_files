@@ -1157,21 +1157,31 @@ async function handleRequest(req, res) {
         qLabelMap[qId] = qLabel;
       });
 
-      const cleanAnswers = answers
-        .filter((item) => item && Object.hasOwn(qLabelMap, String(item.id || '')))
-        .map((item) => {
-          const qid = String(item.id).slice(0, 24);
-          return {
+      const requiredIds = Object.keys(qLabelMap);
+      const answerById = new Map();
+      answers.forEach((item) => {
+        if (!item) return;
+        const qid = String(item.id || '').slice(0, 24);
+        if (!Object.hasOwn(qLabelMap, qid)) return;
+        const ansText = String(item.answer || '').trim().slice(0, 4000);
+        if (ansText.length > 0) {
+          answerById.set(qid, {
             id: qid,
             question: String(qLabelMap[qid]).slice(0, 300),
-            answer: String(item.answer || '').slice(0, 4000)
-          };
-        });
+            answer: ansText
+          });
+        }
+      });
 
-      const hasAny = cleanAnswers.some((a) => a.answer.trim().length > 0);
-      if (!hasAny) {
-        return sendJson(res, 400, { ok: false, error: 'Please provide at least one valid answer.' });
+      const missingIds = requiredIds.filter((qid) => !answerById.has(qid));
+      if (requiredIds.length === 0 || missingIds.length > 0) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: `Please enter all ${requiredIds.length} answers before submitting (${missingIds.length} remaining).`
+        });
       }
+
+      const cleanAnswers = requiredIds.map((qid) => answerById.get(qid));
 
       const entry = {
         id: 'sub_' + crypto.randomBytes(6).toString('hex'),
