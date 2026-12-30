@@ -225,7 +225,7 @@
 
     if (invIdInput && !invIdInput.value) invIdInput.value = p.investigationId || '';
     if (profileInvId) profileInvId.value = p.investigationId || '';
-    if (certNameInput) certNameInput.value = p.name || '';
+    if (certNameInput && document.activeElement !== certNameInput) certNameInput.value = p.name || '';
     if (profileMobile) profileMobile.value = p.mobile || '';
     if (profileEmail) profileEmail.value = p.email || '';
     if (profileCollege) profileCollege.value = p.college || '';
@@ -871,6 +871,71 @@
     return /^https:\/\//i.test(s) || /^level-[1-5]\.html$/i.test(s);
   }
 
+  var isServerlessRuntime = false;
+  var liveStatePollTimer = null;
+
+  function fetchStateAndSync() {
+    return fetch('/api/state')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        if (data.serverless && !isServerlessRuntime) {
+          isServerlessRuntime = true;
+          startServerlessStateSync();
+        }
+        if (data.serverTime) {
+          var srvMs = new Date(data.serverTime).getTime();
+          if (!isNaN(srvMs)) serverClockOffsetMs = srvMs - Date.now();
+        }
+        var changed = false;
+        if (Array.isArray(data.levelsMeta)) {
+          var metaSig = JSON.stringify(data.levelsMeta);
+          if (metaSig !== JSON.stringify(levelsMeta)) {
+            levelsMeta = data.levelsMeta;
+            changed = true;
+          }
+        }
+        if (data.participant) {
+          var pSig = JSON.stringify(data.participant);
+          if (pSig !== JSON.stringify(verifiedParticipant)) {
+            populateParticipantFields(data.participant);
+            changed = true;
+          }
+        }
+        if (data.eventState && data.eventState !== serverEventState) {
+          var prev = serverEventState;
+          serverEventState = data.eventState;
+          changed = true;
+          if (window.ErgonsAudio && prev !== serverEventState) {
+            window.ErgonsAudio.play('stamp');
+          }
+        }
+        if (changed) {
+          applyEventStateUI();
+          if (currentLevelNum >= 1 && !currentLevelData && serverEventState === 'started' && isParticipantReady()) {
+            loadLevelFromDB(currentLevelNum);
+          }
+          if (
+            currentLevelNum >= 1 &&
+            currentLevelNum < 5 &&
+            serverEventState === 'started' &&
+            verifiedParticipant &&
+            verifiedParticipant.unlockedLevel > currentLevelNum
+          ) {
+            prefetchLevel(currentLevelNum + 1);
+          }
+        }
+      })
+      .catch(function () {});
+  }
+
+  function startServerlessStateSync() {
+    if (liveStatePollTimer) return;
+    liveStatePollTimer = setInterval(function () {
+      if (!document.hidden) fetchStateAndSync();
+    }, 2500);
+  }
+
   function connectLiveStream() {
     var vid = getVisitorId();
     var isNewVisit = false;
@@ -900,21 +965,41 @@
             var prev = serverEventState;
             serverEventState = data.eventState;
             applyEventStateUI();
+            if (currentLevelNum >= 1 && !currentLevelData && serverEventState === 'started' && isParticipantReady()) {
+              loadLevelFromDB(currentLevelNum);
+            }
             if (window.ErgonsAudio && prev !== serverEventState) {
               window.ErgonsAudio.play('stamp');
             }
           }
         } catch (err) {}
       });
+      streamSource.addEventListener('participant', function (e) {
+        try {
+          var info = JSON.parse(e.data);
+          if (info && verifiedParticipant && info.investigationId === verifiedParticipant.investigationId) {
+            fetchStateAndSync();
+          }
+        } catch (err) {}
+      });
       streamSource.addEventListener('serverless', function () {
+        isServerlessRuntime = true;
         if (streamSource) {
           streamSource.close();
           streamSource = null;
         }
+        startServerlessStateSync();
       });
+    } else {
+      startServerlessStateSync();
     }
 
-    // Periodic heartbeat & state sync (30s interval to minimize DB writes)
+    // Immediate sync when returning to the tab
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) fetchStateAndSync();
+    });
+
+    // Periodic heartbeat (25s interval to keep visitor presence live without excess DB writes)
     setInterval(function () {
       if (document.hidden) return;
       fetch('/api/heartbeat', {
@@ -934,32 +1019,9 @@
           }
         })
         .catch(function () {});
-    }, 30000);
+    }, 25000);
 
-    fetch('/api/state')
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        if (data) {
-          if (data.serverTime) {
-            var srvMs = new Date(data.serverTime).getTime();
-            if (!isNaN(srvMs)) serverClockOffsetMs = srvMs - Date.now();
-          }
-          if (Array.isArray(data.levelsMeta)) levelsMeta = data.levelsMeta;
-          if (data.participant) populateParticipantFields(data.participant);
-          if (data.eventState) serverEventState = data.eventState;
-          applyEventStateUI();
-          if (
-            currentLevelNum >= 1 &&
-            currentLevelNum < 5 &&
-            serverEventState === 'started' &&
-            verifiedParticipant &&
-            verifiedParticipant.unlockedLevel > currentLevelNum
-          ) {
-            prefetchLevel(currentLevelNum + 1);
-          }
-        }
-      })
-      .catch(function () {});
+    fetchStateAndSync();
   }
 
   function bindQuestionInputs(scopeEl) {

@@ -535,6 +535,14 @@ function broadcastEventState() {
   broadcastAdminSnapshot();
 }
 
+function broadcastParticipantChanged(invId) {
+  if (!invId || participantStreams.size === 0) return;
+  const payload = { investigationId: invId };
+  for (const res of participantStreams.keys()) {
+    writeSse(res, 'participant', payload);
+  }
+}
+
 function broadcastAdminSnapshot() {
   if (adminStreams.size === 0 || adminBroadcastTimer) return;
   adminBroadcastTimer = setTimeout(() => {
@@ -744,7 +752,7 @@ function ensureDbConnected() {
 async function syncEventStateFast(force) {
   await ensureDbConnected();
   if (!IS_VERCEL || db.mode !== 'supabase') return;
-  if (!force && Date.now() - eventConfigSyncedAt < 2000) return;
+  if (!force && Date.now() - eventConfigSyncedAt < 1200) return;
   const cfg = await db.fetchEventConfig();
   if (cfg) {
     store.eventState = cfg.eventState;
@@ -1326,7 +1334,8 @@ async function handleRequest(req, res) {
       }
 
       const existing = await ensureFreshParticipant(id, false);
-      store.participants[id] = {
+      const prevParticipant = existing ? Object.assign({}, existing) : null;
+      const nextParticipant = {
         investigationId: id,
         name,
         mobile: mobile || '—',
@@ -1337,16 +1346,19 @@ async function handleRequest(req, res) {
         unlockedLevel: existing ? (existing.unlockedLevel || 1) : 1,
         completedLevels: existing && Array.isArray(existing.completedLevels) ? existing.completedLevels : []
       };
-      participantSyncedAt.set(id, Date.now());
-      adminRefreshedAt = 0;
-      flushStoreAsync();
-      const dbRes = await db.upsertParticipant(store.participants[id]);
+      const dbRes = await db.upsertParticipant(nextParticipant);
       if (dbRes && !dbRes.ok) {
+        if (prevParticipant) store.participants[id] = prevParticipant;
         return sendJson(res, 502, {
           ok: false,
           error: 'Could not save participant to Supabase: ' + dbRes.error
         });
       }
+      store.participants[id] = nextParticipant;
+      participantSyncedAt.set(id, Date.now());
+      adminRefreshedAt = 0;
+      flushStoreAsync();
+      broadcastParticipantChanged(id);
       broadcastAdminSnapshot();
       return sendJson(res, 200, { ok: true, participant: store.participants[id] });
     }
@@ -1362,18 +1374,19 @@ async function handleRequest(req, res) {
       if (!['not_started', 'started', 'closed'].includes(nextState)) {
         return sendJson(res, 400, { ok: false, error: 'Invalid event state' });
       }
-      store.eventState = nextState;
-      store.updatedAt = new Date().toISOString();
-      eventConfigSyncedAt = Date.now();
-      adminRefreshedAt = 0;
-      flushStoreAsync();
-      const dbRes = await db.saveEventState(store.eventState, store.updatedAt);
+      const nextUpdatedAt = new Date().toISOString();
+      const dbRes = await db.saveEventState(nextState, nextUpdatedAt);
       if (dbRes && !dbRes.ok) {
         return sendJson(res, 502, {
           ok: false,
           error: 'Could not save event state to Supabase: ' + dbRes.error
         });
       }
+      store.eventState = nextState;
+      store.updatedAt = nextUpdatedAt;
+      eventConfigSyncedAt = Date.now();
+      adminRefreshedAt = 0;
+      flushStoreAsync();
       broadcastEventState();
       return sendJson(res, 200, { ok: true, eventState: store.eventState, updatedAt: store.updatedAt });
     }

@@ -322,7 +322,7 @@
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (data) { if (data) applySnapshot(data); })
           .catch(function () {});
-      }, isServerless ? 12000 : 15000);
+      }, isServerless ? 5000 : 15000);
     }
   }
 
@@ -541,22 +541,66 @@
   if (btnClearVisitors) {
     btnClearVisitors.addEventListener('click', function () {
       if (!confirm('Clear all visitor history records?')) return;
+      btnClearVisitors.disabled = true;
       fetch('/api/admin/clear', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target: 'visitors' })
-      });
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          btnClearVisitors.disabled = false;
+          if (d && d.ok) {
+            if (latestSnapshot) {
+              latestSnapshot.visitors = [];
+              if (latestSnapshot.stats) {
+                latestSnapshot.stats.totalVisitors = 0;
+                latestSnapshot.stats.totalHits = 0;
+                latestSnapshot.stats.liveNow = 0;
+                renderStats(latestSnapshot.stats);
+              }
+            }
+            renderVisitors();
+          } else {
+            alert((d && d.error) || 'Could not clear visitors.');
+          }
+        })
+        .catch(function () {
+          btnClearVisitors.disabled = false;
+          alert('Network error clearing visitors.');
+        });
     });
   }
 
   if (btnClearSubs) {
     btnClearSubs.addEventListener('click', function () {
       if (!confirm('Delete all submitted answers?')) return;
+      btnClearSubs.disabled = true;
       fetch('/api/admin/clear', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target: 'submissions' })
-      });
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          btnClearSubs.disabled = false;
+          if (d && d.ok) {
+            if (latestSnapshot) {
+              latestSnapshot.submissions = [];
+              if (latestSnapshot.stats) {
+                latestSnapshot.stats.totalSubmissions = 0;
+                renderStats(latestSnapshot.stats);
+              }
+            }
+            renderSubmissions();
+          } else {
+            alert((d && d.error) || 'Could not clear submissions.');
+          }
+        })
+        .catch(function () {
+          btnClearSubs.disabled = false;
+          alert('Network error clearing submissions.');
+        });
     });
   }
 
