@@ -1046,13 +1046,53 @@
     fetchStateAndSync();
   }
 
+  function countWords(text) {
+    var trimmed = String(text || '').trim();
+    if (!trimmed) return 0;
+    return trimmed.split(/\s+/).length;
+  }
+
+  function enforceWordLimit(str, maxWords) {
+    var text = String(str || '');
+    var re = /\S+/g;
+    var count = 0;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      count++;
+      if (count === maxWords) {
+        var rest = text.slice(m.index + m[0].length);
+        if (/\S/.test(rest)) {
+          return text.slice(0, m.index + m[0].length);
+        }
+        return text;
+      }
+    }
+    return text;
+  }
+
+  function updateWordCounter(ta) {
+    if (!ta || !ta.id) return;
+    var wc = document.getElementById('wc-' + ta.id);
+    if (!wc) return;
+    var n = countWords(ta.value);
+    wc.textContent = n + '/60 words';
+    wc.classList.toggle('warn', n >= 50 && n < 60);
+    wc.classList.toggle('limit', n >= 60);
+  }
+
   function bindQuestionInputs(scopeEl) {
     (scopeEl || document).querySelectorAll('textarea').forEach(function (t) {
       if (!t.id || t.dataset.bound === '1') return;
       t.dataset.bound = '1';
-      t.value = getSaved('ergons-' + t.id);
+      t.value = enforceWordLimit(getSaved('ergons-' + t.id), 60);
+      updateWordCounter(t);
       t.addEventListener('input', function () {
+        var limited = enforceWordLimit(t.value, 60);
+        if (limited !== t.value) {
+          t.value = limited;
+        }
         setSaved('ergons-' + t.id, t.value);
+        updateWordCounter(t);
         updateProgress();
       });
       t.addEventListener('keydown', function (e) {
@@ -1213,6 +1253,13 @@
           lbl.setAttribute('for', blk.id);
           lbl.textContent = blk.label || '';
           qHead.appendChild(lbl);
+          var qMeta = document.createElement('span');
+          qMeta.className = 'q-meta';
+          var wcSpan = document.createElement('span');
+          wcSpan.className = 'q-wc';
+          wcSpan.id = 'wc-' + blk.id;
+          wcSpan.textContent = '0/60 words';
+          qMeta.appendChild(wcSpan);
           if (isSafeSourceUrl(blk.sourceUrl)) {
             var a = document.createElement('a');
             a.className = 'q-src';
@@ -1222,8 +1269,9 @@
               a.rel = 'noopener noreferrer';
             }
             a.textContent = blk.sourceLabel || 'Source ↗';
-            qHead.appendChild(a);
+            qMeta.appendChild(a);
           }
+          qHead.appendChild(qMeta);
           qBlock.appendChild(qHead);
           var ta = document.createElement('textarea');
           ta.id = blk.id;

@@ -1163,12 +1163,15 @@ async function handleRequest(req, res) {
 
       const requiredIds = Object.keys(qLabelMap);
       const answerById = new Map();
+      let overLimitId = null;
       answers.forEach((item) => {
         if (!item) return;
         const qid = String(item.id || '').slice(0, 24);
         if (!Object.hasOwn(qLabelMap, qid)) return;
         const ansText = String(item.answer || '').trim().slice(0, 4000);
         if (ansText.length > 0) {
+          const wordCount = ansText.split(/\s+/).length;
+          if (wordCount > 60 && !overLimitId) overLimitId = qid;
           answerById.set(qid, {
             id: qid,
             question: String(qLabelMap[qid]).slice(0, 300),
@@ -1176,6 +1179,13 @@ async function handleRequest(req, res) {
           });
         }
       });
+
+      if (overLimitId) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'Each answer must be at most 60 words.'
+        });
+      }
 
       const missingIds = requiredIds.filter((qid) => !answerById.has(qid));
       if (requiredIds.length === 0 || missingIds.length > 0) {

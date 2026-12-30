@@ -996,6 +996,29 @@ form[data-level] {
   flex: 1 1 auto;
 }
 
+.q-meta {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.q-wc {
+  font: 11px/1.2 'Special Elite', monospace;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.q-wc.warn {
+  color: #92400e;
+  font-weight: 700;
+}
+
+.q-wc.limit {
+  color: var(--red);
+  font-weight: 700;
+}
+
 .q-src {
   flex: 0 0 auto;
   display: inline-flex;
