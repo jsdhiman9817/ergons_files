@@ -402,8 +402,9 @@ function getParticipantSession(req) {
   const tok = verifyToken(cookies.ergons_inv);
   if (!tok || !tok.invId || !Object.hasOwn(store.participants, tok.invId)) return null;
   const profile = store.participants[tok.invId];
-  if (!profile) return null;
-  return { invId: tok.invId, nameReady: Boolean(tok.nameReady), profile };
+  if (!profile || !profile.verified) return null;
+  if (tok.nameReady && !profile.nameUpdatedAt) return null;
+  return { invId: tok.invId, nameReady: Boolean(tok.nameReady && profile.nameUpdatedAt), profile };
 }
 
 function getClientIp(req) {
@@ -980,7 +981,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID first.' });
       }
       const participant = await ensureFreshParticipant(tokCheck.invId, false);
-      if (!participant) {
+      if (!participant || !participant.verified) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID first.' });
       }
       const body = await readJsonBody(req);
@@ -1138,7 +1139,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name on the Case Brief first.' });
       }
       const p = await ensureFreshParticipant(tokCheck.invId, false);
-      if (!p) {
+      if (!p || !p.verified || !p.nameUpdatedAt) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name on the Case Brief first.' });
       }
 
@@ -1361,6 +1362,64 @@ async function handleRequest(req, res) {
       broadcastParticipantChanged(id);
       broadcastAdminSnapshot();
       return sendJson(res, 200, { ok: true, participant: store.participants[id] });
+    }
+
+    // Admin: Delete Participant Session & Reset All Progress for an Investigation ID
+    if (req.method === 'POST' && pathname === '/api/admin/participants/reset-session') {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      await ensureDbConnected();
+      const body = await readJsonBody(req);
+      const id = String(body.investigationId || '').trim().toUpperCase().slice(0, 64);
+      if (!id) {
+        return sendJson(res, 400, { ok: false, error: 'Investigation ID is required.' });
+      }
+      const existing = await ensureFreshParticipant(id, false);
+      if (!existing) {
+        return sendJson(res, 404, { ok: false, error: 'Participant ID not found.' });
+      }
+      const resetProfile = Object.assign({}, existing, {
+        verified: false,
+        nameUpdatedAt: null,
+        unlockedLevel: 1,
+        completedLevels: []
+      });
+
+      const [pRes, sRes] = await Promise.all([
+        db.upsertParticipant(resetProfile),
+        db.deleteSubmissionsForParticipant(id)
+      ]);
+      if ((pRes && !pRes.ok) || (sRes && !sRes.ok)) {
+        const err = (pRes && pRes.error) || (sRes && sRes.error) || 'Database error';
+        return sendJson(res, 502, { ok: false, error: 'Could not reset session in Supabase: ' + err });
+      }
+
+      store.participants[id] = resetProfile;
+      const beforeSubs = store.submissions.length;
+      store.submissions = store.submissions.filter(
+        (s) => String(s.investigationId || '').toUpperCase() !== id
+      );
+      const removedSubmissions = beforeSubs - store.submissions.length;
+
+      Object.values(store.visitors || {}).forEach((v) => {
+        if (String(v.investigationId || '').toUpperCase() === id) {
+          v.investigationId = '';
+          v.name = '';
+          v.email = '';
+        }
+      });
+
+      participantSyncedAt.set(id, Date.now());
+      adminRefreshedAt = 0;
+      flushStoreAsync();
+      broadcastParticipantChanged(id);
+      broadcastAdminSnapshot();
+      return sendJson(res, 200, {
+        ok: true,
+        participant: resetProfile,
+        removedSubmissions
+      });
     }
 
     // Admin: Change Event State

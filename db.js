@@ -548,6 +548,25 @@ class ErgonsDB {
       return { ok: false, error: e.message };
     }
   }
+
+  async deleteSubmissionsForParticipant(invId) {
+    if (this.mode !== 'supabase' || !invId) return { ok: true, local: true };
+    try {
+      const res = await this.request(`submissions?investigation_id=eq.${encodeURIComponent(invId)}`, {
+        method: 'DELETE',
+        headers: this.headers({ Prefer: 'return=minimal' })
+      });
+      if (!res.ok) {
+        const error = this.errMsg(res, 'HTTP ' + res.status);
+        console.error('[DB] deleteSubmissionsForParticipant failed:', error);
+        return { ok: false, error };
+      }
+      return { ok: true };
+    } catch (e) {
+      console.error('[DB] deleteSubmissionsForParticipant error:', e.message);
+      return { ok: false, error: e.message };
+    }
+  }
 }
 
 module.exports = ErgonsDB;

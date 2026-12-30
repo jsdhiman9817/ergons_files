@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&display=swap" media="print" data-async-font="1">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&display=swap"></noscript>
-  <link rel="stylesheet" href="admin.css?v=4">
+  <link rel="stylesheet" href="admin.css?v=8">
 </head>
 <body>
 
@@ -123,10 +123,11 @@
             <th>College</th>
             <th>Status</th>
             <th>Name Updated</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody id="participants-tbody">
-          <tr><td colspan="7" class="empty-note">Loading participant registry...</td></tr>
+          <tr><td colspan="8" class="empty-note">Loading participant registry...</td></tr>
         </tbody>
       </table>
     </div>
@@ -191,12 +192,40 @@
       </div>
     </div>
 
-    <div class="submissions-list" id="subs-list">
-      <div class="empty-note">No submissions yet.</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Investigation ID</th>
+            <th>Investigator</th>
+            <th>College</th>
+            <th>Level</th>
+            <th>Answers</th>
+            <th>Submitted At</th>
+            <th>View</th>
+          </tr>
+        </thead>
+        <tbody id="subs-tbody">
+          <tr><td colspan="7" class="empty-note">No submissions yet.</td></tr>
+        </tbody>
+      </table>
     </div>
   </section>
 </main>
 
-<script defer src="admin.js?v=7"></script>
+<div class="modal-backdrop" id="sub-modal" hidden role="dialog" aria-modal="true" aria-labelledby="sub-modal-title">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <div class="kicker" id="sub-modal-meta">Submission Details</div>
+        <h2 id="sub-modal-title">Submitted Answers</h2>
+      </div>
+      <button type="button" class="btn btn-light modal-close" id="sub-modal-close" aria-label="Close submission popup">✕ Close</button>
+    </div>
+    <div class="modal-body" id="sub-modal-body"></div>
+  </div>
+</div>
+
+<script defer src="admin.js?v=8"></script>
 </body>
 </html>

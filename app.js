@@ -901,6 +901,28 @@
             populateParticipantFields(data.participant);
             changed = true;
           }
+        } else if (verifiedParticipant) {
+          // Session was deleted/reset by admin: clear local drafts & restart from beginning
+          verifiedParticipant = null;
+          levelsMeta = [];
+          currentLevelData = null;
+          levelCache = {};
+          try {
+            Object.keys(localStorage).forEach(function (k) {
+              if (/^ergons-(l[1-5]|investigation-id|name|email)/.test(k)) {
+                localStorage.removeItem(k);
+              }
+            });
+          } catch (e) {}
+          if (currentLevelNum >= 1) {
+            window.location.href = 'index.html';
+            return;
+          }
+          if (invIdInput) invIdInput.value = '';
+          if (certNameInput) certNameInput.value = '';
+          if (invIdMsg) invIdMsg.textContent = 'Session reset by organizers. Verify your Investigation ID to start fresh.';
+          currentPage = 1;
+          changed = true;
         }
         if (data.eventState && data.eventState !== serverEventState) {
           var prev = serverEventState;

@@ -42,7 +42,12 @@
 
   var subLevelFilterEl = document.getElementById('sub-level-filter');
   var subSearchEl = document.getElementById('sub-search');
-  var subsListEl = document.getElementById('subs-list');
+  var subsTbody = document.getElementById('subs-tbody');
+  var subModal = document.getElementById('sub-modal');
+  var subModalClose = document.getElementById('sub-modal-close');
+  var subModalTitle = document.getElementById('sub-modal-title');
+  var subModalMeta = document.getElementById('sub-modal-meta');
+  var subModalBody = document.getElementById('sub-modal-body');
 
   var btnExportJson = document.getElementById('btn-export-json');
   var btnExportCsv = document.getElementById('btn-export-csv');
@@ -138,14 +143,14 @@
 
   var lastSubmissionsSignature = '';
   function renderSubmissions() {
-    if (!latestSnapshot || !subsListEl) return;
+    if (!latestSnapshot || !subsTbody) return;
     var lvlFilter = subLevelFilterEl ? subLevelFilterEl.value : 'all_filter';
     var q = (subSearchEl ? subSearchEl.value : '').trim().toLowerCase();
 
     var items = (latestSnapshot.submissions || []).filter(function (s) {
       if (lvlFilter !== 'all_filter' && String(s.level) !== lvlFilter) return false;
       if (!q) return true;
-      var hay = [s.name, s.email, s.investigationId, s.id, s.level].join(' ').toLowerCase();
+      var hay = [s.name, s.email, s.investigationId, s.college, s.id, s.level].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
     });
 
@@ -154,39 +159,84 @@
     lastSubmissionsSignature = sig;
 
     if (!items.length) {
-      subsListEl.innerHTML = '<div class="empty-note">No submitted answers matching this filter yet.</div>';
+      subsTbody.innerHTML = '<tr><td colspan="7" class="empty-note">No submitted answers matching this filter yet.</td></tr>';
       return;
     }
 
-    subsListEl.innerHTML = items
+    var eyeSvg =
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/>' +
+      '<circle cx="12" cy="12" r="3"/>' +
+      '</svg>';
+
+    subsTbody.innerHTML = items
       .map(function (s) {
         var lvlLabel = s.level === 'all' ? 'Full Dossier' : 'Level ' + s.level;
-        var invPart = s.investigationId ? ' · <code>ID: ' + esc(s.investigationId) + '</code>' : '';
-        var qaHtml = (s.answers || [])
-          .filter(function (a) { return (a.answer || '').trim().length > 0; })
-          .map(function (a) {
-            return (
-              '<div class="qa-item">' +
-              '<b>' + esc(a.question || a.id) + '</b>' +
-              '<pre>' + esc(a.answer) + '</pre>' +
-              '</div>'
-            );
-          })
-          .join('');
-        if (!qaHtml) qaHtml = '<div class="empty-note">Empty submission</div>';
-
+        var filledCount = (s.answers || []).filter(function (a) { return (a.answer || '').trim().length > 0; }).length;
+        var totalCount = (s.answers || []).length || filledCount;
         return (
-          '<div class="sub-card">' +
-          '<div class="sub-head">' +
-          '<div><b>' + esc(s.name) + '</b> · <span>' + esc(s.email) + '</span>' + invPart + ' <small>(' + esc(s.id) + ')</small></div>' +
-          '<div><span class="pill live">' + esc(lvlLabel) + '</span> <small>' + esc(fmtDate(s.submittedAt)) + '</small></div>' +
-          '</div>' +
-          '<div class="sub-answers">' + qaHtml + '</div>' +
-          '</div>'
+          '<tr>' +
+          '<td><code>' + esc(s.investigationId || '—') + '</code></td>' +
+          '<td><b>' + esc(s.name) + '</b><br><small>' + esc(s.email) + '</small></td>' +
+          '<td>' + esc(s.college || '—') + '</td>' +
+          '<td><span class="pill live">' + esc(lvlLabel) + '</span></td>' +
+          '<td>' + esc(filledCount) + '/' + esc(totalCount) + ' answered</td>' +
+          '<td>' + esc(fmtDate(s.submittedAt)) + '</td>' +
+          '<td><button type="button" class="btn-eye" data-view-sub="' + esc(s.id) + '" title="View submitted answers" aria-label="View answers for ' + esc(s.name) + '">' + eyeSvg + '</button></td>' +
+          '</tr>'
         );
       })
       .join('');
   }
+
+  function openSubmissionModal(subId) {
+    if (!latestSnapshot || !subModal) return;
+    var sub = (latestSnapshot.submissions || []).filter(function (item) { return item.id === subId; })[0];
+    if (!sub) return;
+    var lvlLabel = sub.level === 'all' ? 'Full Dossier' : 'Level ' + sub.level;
+    if (subModalMeta) {
+      subModalMeta.textContent = (sub.investigationId || 'NO ID') + ' · ' + lvlLabel + ' · ' + fmtDate(sub.submittedAt) + ' · ' + sub.id;
+    }
+    if (subModalTitle) {
+      subModalTitle.textContent = (sub.name || 'Participant') + ' (' + (sub.email || '') + ')';
+    }
+    if (subModalBody) {
+      var qaHtml = (sub.answers || [])
+        .map(function (a) {
+          var ans = (a.answer || '').trim();
+          return (
+            '<div class="qa-item">' +
+            '<b>' + esc(a.question || a.id) + '</b>' +
+            '<pre>' + esc(ans || '(blank)') + '</pre>' +
+            '</div>'
+          );
+        })
+        .join('');
+      subModalBody.innerHTML = qaHtml || '<div class="empty-note">No answers recorded in this submission.</div>';
+    }
+    subModal.hidden = false;
+  }
+
+  function closeSubmissionModal() {
+    if (subModal) subModal.hidden = true;
+  }
+
+  if (subsTbody) {
+    subsTbody.addEventListener('click', function (e) {
+      var eyeBtn = e.target.closest('[data-view-sub]');
+      if (!eyeBtn) return;
+      openSubmissionModal(eyeBtn.getAttribute('data-view-sub'));
+    });
+  }
+  if (subModalClose) subModalClose.addEventListener('click', closeSubmissionModal);
+  if (subModal) {
+    subModal.addEventListener('click', function (e) {
+      if (e.target === subModal) closeSubmissionModal();
+    });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && subModal && !subModal.hidden) closeSubmissionModal();
+  });
 
   var lastParticipantsSignature = '';
   function renderParticipants() {
@@ -199,7 +249,7 @@
     lastParticipantsSignature = sig;
 
     if (!rows.length) {
-      participantsTbody.innerHTML = '<tr><td colspan="7" class="empty-note">No registered Investigation IDs yet.</td></tr>';
+      participantsTbody.innerHTML = '<tr><td colspan="8" class="empty-note">No registered Investigation IDs yet.</td></tr>';
       return;
     }
     participantsTbody.innerHTML = rows
@@ -212,13 +262,17 @@
             : '<span class="pill offline">PENDING</span>';
         return (
           '<tr>' +
-          '<td><code>' + esc(p.investigationId) + '</code> <button type="button" class="btn btn-light" data-edit-id="' + esc(p.investigationId) + '" style="padding:2px 7px;min-height:24px;font-size:11px;margin-left:4px">Edit</button></td>' +
+          '<td><code>' + esc(p.investigationId) + '</code></td>' +
           '<td><b>' + esc(p.name) + '</b></td>' +
           '<td>' + esc(p.mobile) + '</td>' +
           '<td>' + esc(p.email) + '</td>' +
           '<td>' + esc(p.college) + '</td>' +
           '<td>' + pill + '</td>' +
           '<td>' + esc(fmtDate(p.nameUpdatedAt)) + '</td>' +
+          '<td><div class="action-group">' +
+          '<button type="button" class="btn btn-light btn-xs" data-edit-id="' + esc(p.investigationId) + '">Edit</button>' +
+          '<button type="button" class="btn btn-danger-outline btn-xs" data-reset-id="' + esc(p.investigationId) + '">Delete Session</button>' +
+          '</div></td>' +
           '</tr>'
         );
       })
@@ -227,17 +281,66 @@
 
   if (participantsTbody) {
     participantsTbody.addEventListener('click', function (e) {
-      var btn = e.target.closest('[data-edit-id]');
-      if (!btn || !latestSnapshot) return;
-      var id = btn.getAttribute('data-edit-id');
-      var found = (latestSnapshot.participants || []).filter(function (p) { return p.investigationId === id; })[0];
-      if (!found) return;
-      regIdEl.value = found.investigationId || '';
-      regNameEl.value = found.name || '';
-      regMobileEl.value = found.mobile && found.mobile !== '—' ? found.mobile : '';
-      regEmailEl.value = found.email || '';
-      regCollegeEl.value = found.college && found.college !== '—' ? found.college : '';
-      regNameEl.focus();
+      var editBtn = e.target.closest('[data-edit-id]');
+      if (editBtn && latestSnapshot) {
+        var id = editBtn.getAttribute('data-edit-id');
+        var found = (latestSnapshot.participants || []).filter(function (p) { return p.investigationId === id; })[0];
+        if (!found) return;
+        regIdEl.value = found.investigationId || '';
+        regNameEl.value = found.name || '';
+        regMobileEl.value = found.mobile && found.mobile !== '—' ? found.mobile : '';
+        regEmailEl.value = found.email || '';
+        regCollegeEl.value = found.college && found.college !== '—' ? found.college : '';
+        regNameEl.focus();
+        return;
+      }
+
+      var resetBtn = e.target.closest('[data-reset-id]');
+      if (resetBtn) {
+        var resetId = resetBtn.getAttribute('data-reset-id');
+        if (!confirm('Delete session and ALL submitted answers/progress for ' + resetId + '? They will start from the beginning.')) {
+          return;
+        }
+        resetBtn.disabled = true;
+        resetBtn.textContent = 'Resetting...';
+        fetch('/api/admin/participants/reset-session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ investigationId: resetId })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            resetBtn.disabled = false;
+            if (d && d.ok && d.participant) {
+              if (latestSnapshot) {
+                var parts = latestSnapshot.participants || [];
+                for (var i = 0; i < parts.length; i++) {
+                  if (parts[i].investigationId === resetId) {
+                    parts[i] = d.participant;
+                    break;
+                  }
+                }
+                latestSnapshot.submissions = (latestSnapshot.submissions || []).filter(function (s) {
+                  return String(s.investigationId || '').toUpperCase() !== resetId;
+                });
+                if (latestSnapshot.stats) {
+                  latestSnapshot.stats.totalSubmissions = latestSnapshot.submissions.length;
+                  renderStats(latestSnapshot.stats);
+                }
+              }
+              renderParticipants();
+              renderSubmissions();
+            } else {
+              resetBtn.textContent = 'Delete Session';
+              alert((d && d.error) || 'Could not reset participant session.');
+            }
+          })
+          .catch(function () {
+            resetBtn.disabled = false;
+            resetBtn.textContent = 'Delete Session';
+            alert('Network error resetting session.');
+          });
+      }
     });
   }
 
