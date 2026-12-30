@@ -6,6 +6,10 @@
 (function () {
   'use strict';
 
+  document.querySelectorAll('link[data-async-font]').forEach(function (lnk) {
+    lnk.media = 'all';
+  });
+
   var toastEl = null;
   var toastTimer = null;
 

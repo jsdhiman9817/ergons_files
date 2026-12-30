@@ -215,21 +215,37 @@
         if (raw) cached = JSON.parse(raw);
       } catch (e) {}
 
-      if (!cached || !cached.wood || !cached.manila || !cached.paper || !cached.ruled) {
-        cached = {
-          wood: buildWoodTexture(),
-          manila: buildManilaTexture(),
-          paper: buildPaperTexture(),
-          ruled: buildRuledTexture()
-        };
-        try { sessionStorage.setItem('ergons-tex-v2', JSON.stringify(cached)); } catch (e) {}
+      if (cached && cached.wood && cached.manila && cached.paper && cached.ruled) {
+        var root = document.documentElement.style;
+        root.setProperty('--tex-wood', 'url("' + cached.wood + '")');
+        root.setProperty('--tex-manila', 'url("' + cached.manila + '")');
+        root.setProperty('--tex-paper', 'url("' + cached.paper + '")');
+        root.setProperty('--tex-ruled', 'url("' + cached.ruled + '")');
+        return;
       }
 
-      var root = document.documentElement.style;
-      root.setProperty('--tex-wood', 'url("' + cached.wood + '")');
-      root.setProperty('--tex-manila', 'url("' + cached.manila + '")');
-      root.setProperty('--tex-paper', 'url("' + cached.paper + '")');
-      root.setProperty('--tex-ruled', 'url("' + cached.ruled + '")');
+      var generate = function () {
+        try {
+          var built = {
+            wood: buildWoodTexture(),
+            manila: buildManilaTexture(),
+            paper: buildPaperTexture(),
+            ruled: buildRuledTexture()
+          };
+          try { sessionStorage.setItem('ergons-tex-v2', JSON.stringify(built)); } catch (e) {}
+          var root = document.documentElement.style;
+          root.setProperty('--tex-wood', 'url("' + built.wood + '")');
+          root.setProperty('--tex-manila', 'url("' + built.manila + '")');
+          root.setProperty('--tex-paper', 'url("' + built.paper + '")');
+          root.setProperty('--tex-ruled', 'url("' + built.ruled + '")');
+        } catch (e) {}
+      };
+
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(generate);
+      } else {
+        setTimeout(generate, 0);
+      }
     } catch (e) {
       // Graceful fallback to CSS gradients if canvas is unavailable
     }

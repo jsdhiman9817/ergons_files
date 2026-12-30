@@ -234,29 +234,33 @@ function persistStoreSync() {
   }
 }
 
-async function flushStoreAsync() {
+function flushStoreAsync() {
+  if (IS_VERCEL && db.mode === 'supabase') return Promise.resolve();
   if (writeInFlight) {
     writePending = true;
-    return;
+    return Promise.resolve();
   }
   writeInFlight = true;
-  try {
-    await fs.promises.mkdir(DATA_DIR, { recursive: true });
-    const tmp = STORE_PATH + '.tmp';
-    await fs.promises.writeFile(tmp, JSON.stringify(store), 'utf8');
-    await fs.promises.rename(tmp, STORE_PATH);
-  } catch (err) {
-    console.error('Async persist failed:', err.message);
-  } finally {
-    writeInFlight = false;
-    if (writePending) {
-      writePending = false;
-      flushStoreAsync();
+  return (async () => {
+    try {
+      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      const tmp = STORE_PATH + '.tmp';
+      await fs.promises.writeFile(tmp, JSON.stringify(store), 'utf8');
+      await fs.promises.rename(tmp, STORE_PATH);
+    } catch (err) {
+      console.error('Async persist failed:', err.message);
+    } finally {
+      writeInFlight = false;
+      if (writePending) {
+        writePending = false;
+        flushStoreAsync();
+      }
     }
-  }
+  })();
 }
 
 function scheduleSave() {
+  if (IS_VERCEL && db.mode === 'supabase') return;
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
@@ -414,7 +418,7 @@ function isValidVid(vid) {
   return typeof vid === 'string' && /^inv_[a-z0-9_]{6,48}$/i.test(vid);
 }
 
-function recordVisitor(vid, req, page, name, email, investigationId, isNewVisit) {
+function recordVisitor(vid, req, page, name, email, investigationId, isNewVisit, skipDbPush) {
   if (!isValidVid(vid)) return null;
   const cleanVid = vid;
   const now = new Date().toISOString();
@@ -448,7 +452,7 @@ function recordVisitor(vid, req, page, name, email, investigationId, isNewVisit)
   }
 
   scheduleSave();
-  db.upsertVisitor(store.visitors[cleanVid]);
+  if (!skipDbPush) db.upsertVisitor(store.visitors[cleanVid]);
   return store.visitors[cleanVid];
 }
 
@@ -704,38 +708,80 @@ function isSameOriginRequest(req) {
   return true;
 }
 
-// Lazy singleton initialization for both local Node and Vercel serverless invocations
-let initPromise = null;
-let lastSupabaseSyncAt = 0;
+// Split local RAM asset readiness (0ms, zero DB wait) from lazy targeted DB readiness
+let localReady = false;
+let dbInitPromise = null;
+let eventConfigSyncedAt = 0;
+let adminRefreshedAt = 0;
+const participantSyncedAt = new Map();
 
-function ensureInitialized() {
-  if (!initPromise) {
-    initPromise = (async () => {
-      ensureDataStore();
-      loadStaticAssetsIntoCache();
-      await db.init(store, DEFAULT_LEVELS);
-      lastSupabaseSyncAt = Date.now();
-    })();
-  }
-  return initPromise;
+function ensureLocalReady() {
+  if (localReady) return;
+  localReady = true;
+  ensureDataStore();
+  loadStaticAssetsIntoCache();
 }
 
-async function syncIfServerlessStale(force) {
-  if (!IS_VERCEL) return;
-  if (db.mode !== 'supabase' && db.hasConfig()) {
-    await db.init(store, DEFAULT_LEVELS);
-    lastSupabaseSyncAt = Date.now();
-    return;
+function ensureDbConnected() {
+  ensureLocalReady();
+  if (!dbInitPromise) {
+    dbInitPromise = (async () => {
+      if (IS_VERCEL) {
+        await db.initFast(store, DEFAULT_LEVELS);
+      } else {
+        await db.init(store, DEFAULT_LEVELS);
+      }
+      const now = Date.now();
+      eventConfigSyncedAt = now;
+      adminRefreshedAt = IS_VERCEL ? 0 : now;
+      Object.keys(store.participants || {}).forEach((id) => participantSyncedAt.set(id, now));
+    })();
   }
-  if (db.mode === 'supabase' && (force || Date.now() - lastSupabaseSyncAt > 4000)) {
-    await db.init(store, DEFAULT_LEVELS);
-    lastSupabaseSyncAt = Date.now();
+  return dbInitPromise;
+}
+
+async function syncEventStateFast(force) {
+  await ensureDbConnected();
+  if (!IS_VERCEL || db.mode !== 'supabase') return;
+  if (!force && Date.now() - eventConfigSyncedAt < 2000) return;
+  const cfg = await db.fetchEventConfig();
+  if (cfg) {
+    store.eventState = cfg.eventState;
+    if (cfg.updatedAt) store.updatedAt = cfg.updatedAt;
   }
+  eventConfigSyncedAt = Date.now();
+}
+
+async function ensureFreshParticipant(invId, force) {
+  await ensureDbConnected();
+  if (!IS_VERCEL || db.mode !== 'supabase' || !invId) {
+    return Object.hasOwn(store.participants, invId) ? store.participants[invId] : null;
+  }
+  const lastAt = participantSyncedAt.get(invId) || 0;
+  if (!force && Object.hasOwn(store.participants, invId) && Date.now() - lastAt < 3000) {
+    return store.participants[invId];
+  }
+  const fresh = await db.fetchParticipantById(invId);
+  if (fresh) {
+    store.participants[invId] = fresh;
+    participantSyncedAt.set(invId, Date.now());
+    return fresh;
+  }
+  return Object.hasOwn(store.participants, invId) ? store.participants[invId] : null;
+}
+
+async function ensureAdminSnapshotFresh(force) {
+  await ensureDbConnected();
+  if (!IS_VERCEL || db.mode !== 'supabase') return;
+  if (!force && Date.now() - adminRefreshedAt < 2000) return;
+  await db.refreshAdminData(store);
+  adminRefreshedAt = Date.now();
+  eventConfigSyncedAt = adminRefreshedAt;
 }
 
 async function handleRequest(req, res) {
   res._req = req;
-  await ensureInitialized();
+  ensureLocalReady();
   let parsedUrl;
   try {
     parsedUrl = new URL(req.url || '/', 'http://localhost');
@@ -744,8 +790,23 @@ async function handleRequest(req, res) {
   }
   const pathname = parsedUrl.pathname;
 
-  if (IS_VERCEL && (pathname.startsWith('/api/') || isLevelFilePath(pathname) > 0)) {
-    await syncIfServerlessStale(pathname === '/api/admin/dashboard' || pathname === '/api/verify-id' || pathname === '/api/submit');
+  // Serve non-gated static files and HTML shells immediately from RAM with zero DB wait
+  const reqLevelNum = isLevelFilePath(pathname);
+  if (req.method === 'GET' && !pathname.startsWith('/api/') && reqLevelNum === 0) {
+    return serveStatic(req, res, pathname);
+  }
+
+  if (reqLevelNum > 0) {
+    await syncEventStateFast(false);
+    const earlySess = getParticipantSession(req);
+    if (earlySess && !Object.hasOwn(store.participants, earlySess.invId)) {
+      await ensureFreshParticipant(earlySess.invId, true);
+    } else if (IS_VERCEL && db.mode === 'supabase') {
+      const cookies = parseCookies(req);
+      const tok = verifyToken(cookies.ergons_inv);
+      if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
+    }
+    return serveStatic(req, res, pathname);
   }
 
   if (req.method === 'POST') {
@@ -761,6 +822,11 @@ async function handleRequest(req, res) {
   try {
     // Public: Current event state + participant verification state (+ unlocked DB question metadata only when verified & live)
     if (req.method === 'GET' && pathname === '/api/state') {
+      await syncEventStateFast(false);
+      if (IS_VERCEL && db.mode === 'supabase') {
+        const tok = verifyToken(parseCookies(req).ergons_inv);
+        if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
+      }
       const sess = getParticipantSession(req);
       const canRevealMeta = isEventActive() && sess && sess.nameReady;
       const unlocked = canRevealMeta ? (sess.profile.unlockedLevel || 1) : 0;
@@ -798,6 +864,11 @@ async function handleRequest(req, res) {
     // Gated: Fetch a single level's full DB data strictly when event is active, ID verified, and level unlocked
     const levelMatch = req.method === 'GET' && pathname.match(/^\/api\/level\/([1-5])$/);
     if (levelMatch) {
+      await syncEventStateFast(false);
+      if (IS_VERCEL && db.mode === 'supabase') {
+        const tok = verifyToken(parseCookies(req).ergons_inv);
+        if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
+      }
       const lvlNum = parseInt(levelMatch[1], 10);
       if (store.eventState === 'closed' || (store.eventState === 'started' && Date.now() >= CASE_DEADLINE_MS)) {
         return sendJson(res, 403, { ok: false, error: 'Event is closed.' });
@@ -826,6 +897,12 @@ async function handleRequest(req, res) {
       if (!checkRateLimit('verify-id', ip, 15, 5 * 60 * 1000)) {
         return sendJson(res, 429, { ok: false, error: 'Too many ID verification attempts. Please wait a few minutes.' });
       }
+      const body = await readJsonBody(req);
+      const rawId = String(body.investigationId || '').trim().toUpperCase();
+      if (!rawId) {
+        return sendJson(res, 400, { ok: false, error: 'Please enter your Investigation ID.' });
+      }
+      await syncEventStateFast(false);
       if (store.eventState === 'closed' || (store.eventState === 'started' && Date.now() >= CASE_DEADLINE_MS)) {
         return sendJson(res, 403, { ok: false, error: 'Event is closed.' });
       }
@@ -833,13 +910,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 403, { ok: false, error: 'Event has not started yet.' });
       }
 
-      const body = await readJsonBody(req);
-      const rawId = String(body.investigationId || '').trim().toUpperCase();
-      if (!rawId) {
-        return sendJson(res, 400, { ok: false, error: 'Please enter your Investigation ID.' });
-      }
-
-      const participant = Object.hasOwn(store.participants, rawId) ? store.participants[rawId] : null;
+      const participant = await ensureFreshParticipant(rawId, true);
       if (!participant) {
         return sendJson(res, 404, {
           ok: false,
@@ -848,12 +919,17 @@ async function handleRequest(req, res) {
       }
 
       participant.verified = true;
-      if (body.vid) {
-        recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false);
-      }
+      participantSyncedAt.set(participant.investigationId, Date.now());
+      const vRec = body.vid
+        ? recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false, true)
+        : null;
       scheduleSave();
-      if (IS_VERCEL) await db.upsertParticipant(participant);
-      else db.upsertParticipant(participant);
+      if (IS_VERCEL) {
+        await Promise.all([db.upsertParticipant(participant), vRec ? db.upsertVisitor(vRec) : Promise.resolve()]);
+      } else {
+        db.upsertParticipant(participant);
+        if (vRec) db.upsertVisitor(vRec);
+      }
       broadcastAdminSnapshot();
 
       const alreadyNamed = Boolean(participant.nameUpdatedAt);
@@ -885,15 +961,19 @@ async function handleRequest(req, res) {
 
     // Authenticated Participant: Save certificate name & unlock levels (requires signed session cookie)
     if (req.method === 'POST' && pathname === '/api/participant/save-name') {
+      await syncEventStateFast(false);
       if (!isEventActive()) {
         return sendJson(res, 403, { ok: false, error: 'Event is not active.' });
       }
-      const sess = getParticipantSession(req);
-      if (!sess) {
+      const tokCheck = verifyToken(parseCookies(req).ergons_inv);
+      if (!tokCheck || !tokCheck.invId) {
+        return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID first.' });
+      }
+      const participant = await ensureFreshParticipant(tokCheck.invId, false);
+      if (!participant) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID first.' });
       }
       const body = await readJsonBody(req);
-      const participant = sess.profile;
 
       const certName = String(body.name || '').trim().slice(0, 80);
       if (certName.length < 2) {
@@ -905,12 +985,17 @@ async function handleRequest(req, res) {
       participant.nameUpdatedAt = new Date().toISOString();
       if (!participant.unlockedLevel) participant.unlockedLevel = 1;
       if (!Array.isArray(participant.completedLevels)) participant.completedLevels = [];
-      if (body.vid) {
-        recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false);
-      }
+      participantSyncedAt.set(participant.investigationId, Date.now());
+      const vRec = body.vid
+        ? recordVisitor(body.vid, req, 'index.html', participant.name, participant.email, participant.investigationId, false, true)
+        : null;
       scheduleSave();
-      if (IS_VERCEL) await db.upsertParticipant(participant);
-      else db.upsertParticipant(participant);
+      if (IS_VERCEL) {
+        await Promise.all([db.upsertParticipant(participant), vRec ? db.upsertVisitor(vRec) : Promise.resolve()]);
+      } else {
+        db.upsertParticipant(participant);
+        if (vRec) db.upsertVisitor(vRec);
+      }
       broadcastAdminSnapshot();
 
       const token = signToken({
@@ -941,6 +1026,7 @@ async function handleRequest(req, res) {
 
     // Public: SSE live connection (do not trust spoofed PII query params without session)
     if (req.method === 'GET' && pathname === '/api/stream') {
+      await syncEventStateFast(false);
       const vid = parsedUrl.searchParams.get('vid') || '';
       const page = parsedUrl.searchParams.get('page') || 'index.html';
       const sess = getParticipantSession(req);
@@ -1001,18 +1087,24 @@ async function handleRequest(req, res) {
 
     // Public: Heartbeat
     if (req.method === 'POST' && pathname === '/api/heartbeat') {
+      await syncEventStateFast(false);
       const body = await readJsonBody(req);
       const sess = getParticipantSession(req);
       if (isValidVid(body.vid)) {
-        recordVisitor(
+        const vRec = recordVisitor(
           body.vid,
           req,
           body.page,
           sess ? sess.profile.name : '',
           sess ? sess.profile.email : '',
           sess ? sess.profile.investigationId : '',
-          Boolean(body.isNew)
+          Boolean(body.isNew),
+          true
         );
+        if (vRec) {
+          if (IS_VERCEL) await db.upsertVisitor(vRec);
+          else db.upsertVisitor(vRec);
+        }
         broadcastAdminSnapshot();
       }
       return sendJson(res, 200, { ok: true, eventState: store.eventState });
@@ -1020,6 +1112,7 @@ async function handleRequest(req, res) {
 
     // Public: Submit answers (enforces active event/deadline, verified session, and sequential unlock order)
     if (req.method === 'POST' && pathname === '/api/submit') {
+      await syncEventStateFast(false);
       if (!isEventActive()) {
         return sendJson(res, 403, {
           ok: false,
@@ -1029,8 +1122,12 @@ async function handleRequest(req, res) {
         });
       }
 
-      const sess = getParticipantSession(req);
-      if (!sess || !sess.nameReady) {
+      const tokCheck = verifyToken(parseCookies(req).ergons_inv);
+      if (!tokCheck || !tokCheck.invId || !tokCheck.nameReady) {
+        return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name on the Case Brief first.' });
+      }
+      const p = await ensureFreshParticipant(tokCheck.invId, false);
+      if (!p) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name on the Case Brief first.' });
       }
 
@@ -1041,7 +1138,6 @@ async function handleRequest(req, res) {
         return sendJson(res, 400, { ok: false, error: 'Invalid level specified.' });
       }
       const lvlNum = parseInt(rawLevel, 10);
-      const p = sess.profile;
       const unlocked = p.unlockedLevel || 1;
       if (lvlNum > unlocked) {
         return sendJson(res, 403, { ok: false, error: `Complete and submit Level ${lvlNum - 1} before submitting Level ${lvlNum}.` });
@@ -1092,16 +1188,22 @@ async function handleRequest(req, res) {
       if (!Array.isArray(p.completedLevels)) p.completedLevels = [];
       if (!p.completedLevels.includes(lvlNum)) p.completedLevels.push(lvlNum);
       p.unlockedLevel = Math.max(unlocked, Math.min(5, lvlNum + 1));
+      participantSyncedAt.set(p.investigationId, Date.now());
 
-      if (vid) {
-        recordVisitor(vid, req, `level-${lvlNum}.html`, p.name, p.email, p.investigationId, false);
-      }
+      const vRec = vid
+        ? recordVisitor(vid, req, `level-${lvlNum}.html`, p.name, p.email, p.investigationId, false, true)
+        : null;
       flushStoreAsync();
       if (IS_VERCEL) {
-        await Promise.all([db.insertSubmission(entry), db.upsertParticipant(p)]);
+        await Promise.all([
+          db.insertSubmission(entry),
+          db.upsertParticipant(p),
+          vRec ? db.upsertVisitor(vRec) : Promise.resolve()
+        ]);
       } else {
         db.insertSubmission(entry);
         db.upsertParticipant(p);
+        if (vRec) db.upsertVisitor(vRec);
       }
       broadcastAdminSnapshot();
 
@@ -1158,6 +1260,7 @@ async function handleRequest(req, res) {
       if (!isAdminAuthenticated(req)) {
         return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
       }
+      await ensureAdminSnapshotFresh(false);
       return sendJson(res, 200, Object.assign({ ok: true }, buildAdminSnapshot()));
     }
 
@@ -1166,11 +1269,17 @@ async function handleRequest(req, res) {
       if (!isAdminAuthenticated(req)) {
         return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
       }
+      await ensureAdminSnapshotFresh(false);
       res.writeHead(200, Object.assign({}, SECURITY_HEADERS, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
         'Connection': 'keep-alive'
       }));
+      if (IS_VERCEL) {
+        writeSse(res, 'snapshot', buildAdminSnapshot());
+        res.end();
+        return;
+      }
       adminStreams.add(res);
       writeSse(res, 'snapshot', buildAdminSnapshot());
 
@@ -1190,6 +1299,7 @@ async function handleRequest(req, res) {
       if (!isAdminAuthenticated(req)) {
         return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
       }
+      await ensureDbConnected();
       const body = await readJsonBody(req);
       const id = String(body.investigationId || '').trim().toUpperCase().slice(0, 64);
       const name = String(body.name || '').trim().slice(0, 80);
@@ -1201,7 +1311,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 400, { ok: false, error: 'Investigation ID, Name, and Email are required.' });
       }
 
-      const existing = Object.hasOwn(store.participants, id) ? store.participants[id] : null;
+      const existing = await ensureFreshParticipant(id, false);
       store.participants[id] = {
         investigationId: id,
         name,
@@ -1213,6 +1323,8 @@ async function handleRequest(req, res) {
         unlockedLevel: existing ? (existing.unlockedLevel || 1) : 1,
         completedLevels: existing && Array.isArray(existing.completedLevels) ? existing.completedLevels : []
       };
+      participantSyncedAt.set(id, Date.now());
+      adminRefreshedAt = 0;
       flushStoreAsync();
       if (IS_VERCEL) await db.upsertParticipant(store.participants[id]);
       else db.upsertParticipant(store.participants[id]);
@@ -1225,6 +1337,7 @@ async function handleRequest(req, res) {
       if (!isAdminAuthenticated(req)) {
         return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
       }
+      await ensureDbConnected();
       const body = await readJsonBody(req);
       const nextState = body.eventState;
       if (!['not_started', 'started', 'closed'].includes(nextState)) {
@@ -1232,6 +1345,8 @@ async function handleRequest(req, res) {
       }
       store.eventState = nextState;
       store.updatedAt = new Date().toISOString();
+      eventConfigSyncedAt = Date.now();
+      adminRefreshedAt = 0;
       flushStoreAsync();
       if (IS_VERCEL) await db.saveEventState(store.eventState, store.updatedAt);
       else db.saveEventState(store.eventState, store.updatedAt);
@@ -1245,7 +1360,9 @@ async function handleRequest(req, res) {
         return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
       }
       const status = await db.init(store, DEFAULT_LEVELS);
-      lastSupabaseSyncAt = Date.now();
+      const now = Date.now();
+      eventConfigSyncedAt = now;
+      adminRefreshedAt = now;
       flushStoreAsync();
       broadcastAdminSnapshot();
       return sendJson(res, 200, { ok: true, dbStatus: status });
@@ -1256,6 +1373,7 @@ async function handleRequest(req, res) {
       if (!isAdminAuthenticated(req)) {
         return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
       }
+      await ensureDbConnected();
       const body = await readJsonBody(req);
       if (body.target === 'visitors') {
         store.visitors = {};
@@ -1266,6 +1384,7 @@ async function handleRequest(req, res) {
         if (IS_VERCEL) await db.clearTable('submissions');
         else db.clearTable('submissions');
       }
+      adminRefreshedAt = 0;
       flushStoreAsync();
       broadcastAdminSnapshot();
       return sendJson(res, 200, { ok: true });
@@ -1287,7 +1406,7 @@ module.exports = handleRequest;
 
 if (require.main === module) {
   (async function startServer() {
-    await ensureInitialized();
+    await ensureDbConnected();
     const server = http.createServer(handleRequest);
     server.listen(PORT, HOST, () => {
       console.log(`The Ergons Files server running at http://${HOST}:${PORT}`);

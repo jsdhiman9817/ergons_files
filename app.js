@@ -878,7 +878,7 @@
       });
     }
 
-    // Periodic heartbeat & state sync (works seamlessly on serverless platforms too)
+    // Periodic heartbeat & state sync (30s interval to minimize DB writes)
     setInterval(function () {
       if (document.hidden) return;
       fetch('/api/heartbeat', {
@@ -898,7 +898,7 @@
           }
         })
         .catch(function () {});
-    }, 15000);
+    }, 30000);
 
     fetch('/api/state')
       .then(function (r) { return r.json(); })
@@ -1224,7 +1224,7 @@
           typeTitle();
           observeSmsInActivePage();
         },
-        calm ? 0 : 480
+        calm ? 0 : 280
       );
     }
   }

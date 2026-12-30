@@ -84,11 +84,11 @@ class ErgonsDB {
 
     try {
       const [cfgRes, partRes, visRes, subRes, lvlRes] = await Promise.all([
-        this.request('event_config?id=eq.main&select=*'),
-        this.request('participants?select=*'),
-        this.request('visitors?select=*'),
-        this.request('submissions?select=*&order=submitted_at.desc'),
-        this.request('levels?select=*&order=level_number.asc')
+        this.request('event_config?id=eq.main&select=id,event_state,updated_at'),
+        this.request('participants?select=investigation_id,name,mobile,email,college,verified,name_updated_at,unlocked_level,completed_levels'),
+        this.request('visitors?select=vid,name,email,investigation_id,ip,user_agent,first_seen_at,last_seen_at,current_page,visit_count&order=last_seen_at.desc&limit=150'),
+        this.request('submissions?select=id,vid,investigation_id,name,email,mobile,college,level,answers,submitted_at&order=submitted_at.desc&limit=150'),
+        this.request('levels?select=level_number,title,stamp,subtitle,notes,pages&order=level_number.asc')
       ]);
 
       const firstErr = [cfgRes, partRes, visRes, subRes, lvlRes].find((r) => !r.ok);
@@ -197,6 +197,62 @@ class ErgonsDB {
     }
   }
 
+  // Ultra-fast participant-path cold bootstrap (skips loading visitors/submissions tables)
+  async initFast(store, defaultLevels) {
+    if (!this.hasConfig()) {
+      this.mode = 'local_fallback';
+      this.statusMessage = 'No Supabase URL/key configured — using local data/store.json';
+      return this.getStatus();
+    }
+    try {
+      const [cfgRes, lvlRes, partCheckRes] = await Promise.all([
+        this.request('event_config?id=eq.main&select=id,event_state,updated_at'),
+        this.request('levels?select=level_number,title,stamp,subtitle,notes,pages&order=level_number.asc'),
+        this.request('participants?select=investigation_id&limit=1')
+      ]);
+      const firstErr = [cfgRes, lvlRes, partCheckRes].find((r) => !r.ok);
+      if (firstErr) {
+        this.mode = 'local_fallback';
+        const msg = (firstErr.data && firstErr.data.message) || firstErr.raw || ('HTTP ' + firstErr.status);
+        this.statusMessage = `Supabase fallback (${msg})`;
+        return this.getStatus();
+      }
+      if (Array.isArray(cfgRes.data) && cfgRes.data.length > 0) {
+        store.eventState = cfgRes.data[0].event_state || 'not_started';
+        store.updatedAt = cfgRes.data[0].updated_at || store.updatedAt;
+      }
+      if (Array.isArray(lvlRes.data) && lvlRes.data.length > 0) {
+        const lvlMap = {};
+        for (const row of lvlRes.data) {
+          lvlMap[row.level_number] = {
+            level_number: row.level_number,
+            title: row.title,
+            stamp: row.stamp,
+            subtitle: row.subtitle || '',
+            notes: Array.isArray(row.notes) ? row.notes : [],
+            pages: Array.isArray(row.pages) ? row.pages : []
+          };
+        }
+        store.levels = lvlMap;
+      } else if (Array.isArray(defaultLevels) && defaultLevels.length > 0) {
+        const lvlMap = {};
+        for (const lvl of defaultLevels) lvlMap[lvl.level_number] = lvl;
+        store.levels = lvlMap;
+        await Promise.all(defaultLevels.map((lvl) => this.upsertLevelForced(lvl)));
+      }
+      if (Array.isArray(partCheckRes.data) && partCheckRes.data.length === 0 && store.participants) {
+        await Promise.all(Object.values(store.participants).map((p) => this.upsertParticipantForced(p)));
+      }
+      this.mode = 'supabase';
+      this.statusMessage = 'Connected to Supabase PostgreSQL';
+      return this.getStatus();
+    } catch (err) {
+      this.mode = 'local_fallback';
+      this.statusMessage = 'Supabase unreachable (' + err.message + ') — using local data/store.json';
+      return this.getStatus();
+    }
+  }
+
   // Never send Supabase URL or keys to any client endpoint
   getStatus() {
     return {
@@ -206,12 +262,119 @@ class ErgonsDB {
     };
   }
 
+  async fetchEventConfig() {
+    if (this.mode !== 'supabase') return null;
+    try {
+      const res = await this.request('event_config?id=eq.main&select=event_state,updated_at');
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        return {
+          eventState: res.data[0].event_state || 'not_started',
+          updatedAt: res.data[0].updated_at || null
+        };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async fetchParticipantById(invId) {
+    if (this.mode !== 'supabase' || !invId) return null;
+    try {
+      const res = await this.request(
+        `participants?investigation_id=eq.${encodeURIComponent(invId)}&select=investigation_id,name,mobile,email,college,verified,name_updated_at,unlocked_level,completed_levels&limit=1`
+      );
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        const row = res.data[0];
+        return {
+          investigationId: row.investigation_id,
+          name: row.name,
+          mobile: row.mobile || '—',
+          email: row.email,
+          college: row.college || '—',
+          verified: Boolean(row.verified),
+          nameUpdatedAt: row.name_updated_at || null,
+          unlockedLevel: row.unlocked_level || 1,
+          completedLevels: Array.isArray(row.completed_levels) ? row.completed_levels : []
+        };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async refreshAdminData(store) {
+    if (this.mode !== 'supabase') return false;
+    try {
+      const [cfgRes, partRes, visRes, subRes] = await Promise.all([
+        this.request('event_config?id=eq.main&select=event_state,updated_at'),
+        this.request('participants?select=investigation_id,name,mobile,email,college,verified,name_updated_at,unlocked_level,completed_levels'),
+        this.request('visitors?select=vid,name,email,investigation_id,ip,user_agent,first_seen_at,last_seen_at,current_page,visit_count&order=last_seen_at.desc&limit=150'),
+        this.request('submissions?select=id,vid,investigation_id,name,email,mobile,college,level,answers,submitted_at&order=submitted_at.desc&limit=150')
+      ]);
+
+      if (cfgRes.ok && Array.isArray(cfgRes.data) && cfgRes.data.length > 0) {
+        store.eventState = cfgRes.data[0].event_state || 'not_started';
+        store.updatedAt = cfgRes.data[0].updated_at || store.updatedAt;
+      }
+      if (partRes.ok && Array.isArray(partRes.data)) {
+        const mapped = {};
+        for (const row of partRes.data) {
+          mapped[row.investigation_id] = {
+            investigationId: row.investigation_id,
+            name: row.name,
+            mobile: row.mobile || '—',
+            email: row.email,
+            college: row.college || '—',
+            verified: Boolean(row.verified),
+            nameUpdatedAt: row.name_updated_at || null,
+            unlockedLevel: row.unlocked_level || 1,
+            completedLevels: Array.isArray(row.completed_levels) ? row.completed_levels : []
+          };
+        }
+        store.participants = mapped;
+      }
+      if (visRes.ok && Array.isArray(visRes.data)) {
+        const visMap = {};
+        for (const row of visRes.data) {
+          visMap[row.vid] = {
+            vid: row.vid,
+            name: row.name || '',
+            email: row.email || '',
+            investigationId: row.investigation_id || '',
+            ip: row.ip || '',
+            userAgent: row.user_agent || '',
+            firstSeenAt: row.first_seen_at,
+            lastSeenAt: row.last_seen_at,
+            currentPage: row.current_page || 'index.html',
+            visitCount: row.visit_count || 1
+          };
+        }
+        store.visitors = visMap;
+      }
+      if (subRes.ok && Array.isArray(subRes.data)) {
+        store.submissions = subRes.data.map((row) => ({
+          id: row.id,
+          vid: row.vid || '',
+          investigationId: row.investigation_id || '',
+          name: row.name,
+          email: row.email,
+          mobile: row.mobile || '',
+          college: row.college || '',
+          level: row.level,
+          answers: Array.isArray(row.answers) ? row.answers : [],
+          submittedAt: row.submitted_at
+        }));
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   async saveEventState(eventState, updatedAt) {
     if (this.mode !== 'supabase') return;
     try {
       await this.request('event_config?on_conflict=id', {
         method: 'POST',
-        headers: this.headers({ Prefer: 'resolution=merge-duplicates' }),
+        headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify([{ id: 'main', event_state: eventState, updated_at: updatedAt }])
       });
     } catch (e) {}
@@ -222,7 +385,7 @@ class ErgonsDB {
     try {
       await this.request('participants?on_conflict=investigation_id', {
         method: 'POST',
-        headers: this.headers({ Prefer: 'resolution=merge-duplicates' }),
+        headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify([{
           investigation_id: p.investigationId,
           name: p.name,
@@ -248,7 +411,7 @@ class ErgonsDB {
     try {
       await this.request('levels?on_conflict=level_number', {
         method: 'POST',
-        headers: this.headers({ Prefer: 'resolution=merge-duplicates' }),
+        headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify([{
           level_number: lvl.level_number,
           title: lvl.title,
@@ -272,7 +435,7 @@ class ErgonsDB {
     try {
       await this.request('visitors?on_conflict=vid', {
         method: 'POST',
-        headers: this.headers({ Prefer: 'resolution=merge-duplicates' }),
+        headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify([{
           vid: v.vid,
           name: v.name || '',

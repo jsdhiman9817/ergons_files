@@ -4,6 +4,10 @@
 (function () {
   'use strict';
 
+  document.querySelectorAll('link[data-async-font]').forEach(function (lnk) {
+    lnk.media = 'all';
+  });
+
   var loginView = document.getElementById('login-view');
   var dashView = document.getElementById('dash-view');
   var loginForm = document.getElementById('login-form');
