@@ -1,6 +1,43 @@
-/* The Ergons Files — Final Chapter A4 Paper Dossier & Typewriter Theme */
+/* The Ergons Files — Final Chapter: Envelope -> Unfold -> 3-Page Pinned Stack & Animated Line-Draw Certificate */
 [hidden] {
   display: none !important;
+}
+
+.fc-pinned-stage {
+  position: relative;
+}
+
+/* Additional visible pinned sheets stacked underneath */
+.sheet-stack-2 {
+  transform: translate(5px, 6px) rotate(0.85deg);
+}
+
+.sheet-stack-3 {
+  transform: translate(11px, 12px) rotate(1.75deg);
+  opacity: 0.9;
+}
+
+/* Pinned corner paperclip badge holding the 3-page stack */
+.fc-pinned-clip {
+  position: absolute;
+  top: -16px;
+  right: 138px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.fc-pinned-clip span {
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: #e6dbb6;
+  border: 1px solid rgba(110, 82, 28, 0.45);
+  font: 700 9.5px/1 'Special Elite', monospace;
+  letter-spacing: 0.9px;
+  color: #5a4218;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
 }
 
 .fc-sheet .a4-pages {
@@ -17,8 +54,7 @@
   display: flex !important;
   flex-direction: column;
   justify-content: center;
-  gap: 12px;
-  animation: inkReveal 0.36s ease both;
+  gap: 10px;
 }
 
 .fc-scene[hidden] {
@@ -31,6 +67,194 @@
   line-height: 24px;
 }
 
+/* =========================================================
+   Stage 0: Sealed Envelope + Folded Letter Emerge & Unfold
+   ========================================================= */
+.fc-envelope-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(18, 12, 7, 0.86);
+  border-radius: 4px;
+  perspective: 1200px;
+}
+
+.fc-trifold-deck {
+  position: relative;
+  width: min(500px, 100%);
+  height: 330px;
+  transform-style: preserve-3d;
+}
+
+.fc-env-pocket-back {
+  position: absolute;
+  inset: 42px 0 0 0;
+  border-radius: 4px;
+  background: #8f7332;
+  border: 2px solid #725820;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+}
+
+.fc-env-pocket-flap {
+  position: absolute;
+  top: 42px;
+  left: 0;
+  right: 0;
+  height: 112px;
+  background: linear-gradient(180deg, #b89846, #d4ba6f);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform-origin: top center;
+  z-index: 5;
+  transition: transform 0.45s cubic-bezier(0.35, 0, 0.2, 1), opacity 0.35s ease;
+}
+
+.fc-trifold-deck.is-flap-open .fc-env-pocket-flap {
+  transform: rotateX(168deg);
+  z-index: 1;
+}
+
+.fc-env-pocket-front {
+  position: absolute;
+  inset: 96px 0 0 0;
+  z-index: 4;
+  border-radius: 0 0 4px 4px;
+  background-color: #cbb065;
+  background-image: var(--tex-manila);
+  background-size: 192px 192px;
+  border: 2px solid #8a6c2d;
+  border-top: 1px dashed rgba(138, 102, 24, 0.55);
+  padding: 22px 24px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  color: #18140f;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+
+.fc-trifold-deck.is-emerged .fc-env-pocket-front,
+.fc-trifold-deck.is-emerged .fc-env-pocket-back,
+.fc-trifold-deck.is-emerged .fc-env-pocket-flap {
+  transform: translateY(72px);
+  opacity: 0.22;
+}
+
+.fc-trifold-deck.is-unfolded .fc-env-pocket-front,
+.fc-trifold-deck.is-unfolded .fc-env-pocket-back,
+.fc-trifold-deck.is-unfolded .fc-env-pocket-flap {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fc-env-front-head {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: 13px/1.35 'Special Elite', monospace;
+}
+
+.fc-env-front-head b {
+  color: #841810;
+}
+
+.fc-env-sub {
+  margin: 0;
+  font: 13px/1.4 'Zilla Slab', Georgia, serif;
+  color: #362d20;
+}
+
+.fc-env-open-btn {
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.fc-trifold-letter {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 66px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  transform: translateY(34px) scale(0.88);
+  opacity: 0;
+  transition: transform 0.65s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.35s ease;
+  transform-style: preserve-3d;
+}
+
+.fc-trifold-deck.is-emerged .fc-trifold-letter {
+  z-index: 8;
+  opacity: 1;
+  transform: translateY(-48px) scale(0.98);
+}
+
+.fc-trifold-deck.is-unfolded .fc-trifold-letter {
+  transform: translateY(-56px) scale(1.04);
+}
+
+.fc-fold-panel {
+  background-color: #f4edd6;
+  background-image: var(--tex-paper);
+  background-size: 240px 240px;
+  border: 1px solid rgba(130, 98, 38, 0.55);
+  box-shadow: inset 0 0 18px rgba(138, 102, 36, 0.14);
+  padding: 16px 20px;
+  text-align: center;
+  color: #18140f;
+}
+
+.fc-fold-mid {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: 14px/1.4 'Special Elite', monospace;
+}
+
+.fc-fold-mid strong {
+  color: #841810;
+  font-size: 16px;
+}
+
+.fc-fold-top {
+  transform-origin: bottom center;
+  transform: rotateX(-165deg);
+  filter: brightness(0.92);
+  border-bottom: 1px dashed rgba(122, 92, 42, 0.45);
+  transition: transform 0.62s cubic-bezier(0.22, 0.9, 0.3, 1), filter 0.62s ease;
+}
+
+.fc-fold-bot {
+  transform-origin: top center;
+  transform: rotateX(165deg);
+  filter: brightness(0.92);
+  border-top: 1px dashed rgba(122, 92, 42, 0.45);
+  transition: transform 0.62s 0.14s cubic-bezier(0.22, 0.9, 0.3, 1), filter 0.62s 0.14s ease;
+}
+
+.fc-trifold-deck.is-unfolded .fc-fold-top,
+.fc-trifold-deck.is-unfolded .fc-fold-bot {
+  transform: rotateX(0deg);
+  filter: brightness(1);
+}
+
+.fc-fold-kicker {
+  font: 700 10.5px/1 'Special Elite', monospace;
+  letter-spacing: 1.6px;
+  color: #6f5524;
+}
+
+/* =========================================================
+   Pinned Page 1: Typewriter Letter onto Textured Paper
+   ========================================================= */
 .fc-gate-box,
 .fc-thanks-box,
 .fc-teaser-box {
@@ -44,11 +268,10 @@
   background: rgba(255, 250, 232, 0.48);
 }
 
-/* Typewriter Stage 1 */
-.fc-typewriter-sheet {
+.fc-letter-paper-body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 
 .fc-typed-stamp-row {
@@ -57,7 +280,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding-bottom: 10px;
+  padding-bottom: 6px;
   border-bottom: 1px dashed rgba(26, 23, 18, 0.22);
 }
 
@@ -65,24 +288,43 @@
   margin: 0;
 }
 
-.fc-meta-code {
-  font: 700 12px/1 'Special Elite', monospace;
-  letter-spacing: 1.4px;
-  color: rgba(26, 23, 18, 0.65);
+.fc-letter-emblem {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  padding: 4px;
+  background: radial-gradient(circle at 35% 30%, #272233, #110e17 85%);
+  border: 2px solid rgba(184, 148, 65, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.84);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+.fc-letter-emblem.visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.fc-letter-emblem img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .fc-carriage-lines {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 3px;
 }
 
 .fc-type-line {
   margin: 0;
-  min-height: 1.5em;
-  font: 400 clamp(17px, 2.1vw, 20px)/1.55 'Special Elite', monospace;
+  min-height: 1.35em;
+  font: 400 14.5px/1.42 'Special Elite', monospace;
   color: #1c1812;
-  letter-spacing: 0.2px;
 }
 
 .fc-type-muted {
@@ -90,12 +332,76 @@
 }
 
 .fc-congrats-type {
-  margin: 4px 0 0;
-  min-height: 1.3em;
-  font: 700 clamp(24px, 3vw, 33px)/1.2 'Zilla Slab', Georgia, serif;
+  margin: 2px 0 0;
+  min-height: 1.2em;
+  font: 700 clamp(19px, 2.3vw, 24px)/1.2 'Zilla Slab', Georgia, serif;
   color: #841810;
   border-left: 3px solid #9b1c12;
-  padding-left: 12px;
+  padding-left: 10px;
+}
+
+.fc-paper-rule {
+  width: 100%;
+  border: 0;
+  border-top: 1px dashed rgba(26, 23, 18, 0.24);
+  margin: 2px 0;
+}
+
+.fc-salutation-type {
+  margin: 0 0 2px;
+  min-height: 1.2em;
+  font: 700 17px/1.25 'Zilla Slab', Georgia, serif;
+  color: #18140f;
+}
+
+.fc-letter-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.fc-msg-line {
+  margin: 0;
+  font: 400 13.5px/1.45 'Special Elite', monospace;
+  color: #211c15;
+  min-height: 1.2em;
+}
+
+.fc-letter-signoff {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(26, 23, 18, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.fc-letter-signoff.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.fc-ink-caps {
+  font: 700 12px/1.3 'Special Elite', monospace;
+  letter-spacing: 1px;
+  color: #8b1b12;
+}
+
+.fc-sig-team {
+  font: 600 20px/1.15 'Caveat', cursive;
+  color: #1f2448;
+}
+
+.fc-page-bottom-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 .is-typing::after {
@@ -107,108 +413,9 @@
   animation: fcCaretBlink 0.65s steps(1) infinite;
 }
 
-.is-typing {
-  transform: translateY(-0.5px);
-}
-
-/* Typewriter Letter Stage 2 */
-.fc-letter-sheet {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.fc-letter-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-bottom: 10px;
-  border-bottom: 1px dashed rgba(26, 23, 18, 0.24);
-}
-
-.fc-logo-reveal {
-  width: 56px;
-  height: 56px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  padding: 5px;
-  background: radial-gradient(circle at 35% 30%, #272233, #110e17 85%);
-  border: 2px solid rgba(184, 148, 65, 0.78);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  transform: scale(0.84);
-  transition: opacity 0.45s ease, transform 0.45s ease;
-}
-
-.fc-logo-reveal.visible {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.fc-logo-reveal img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.fc-letter-head h2 {
-  margin: 4px 0 0;
-  font: 700 clamp(20px, 2.5vw, 26px)/1.2 'Zilla Slab', Georgia, serif;
-  color: #18140f;
-}
-
-.fc-letter-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.fc-msg-line {
-  margin: 0;
-  font: 400 15px/1.55 'Special Elite', monospace;
-  color: #211c15;
-  min-height: 1.4em;
-}
-
-.fc-letter-signoff {
-  margin-top: 4px;
-  padding-top: 10px;
-  border-top: 1px dashed rgba(26, 23, 18, 0.24);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  opacity: 0;
-  transform: translateY(6px);
-  transition: opacity 0.4s ease, transform 0.4s ease;
-}
-
-.fc-letter-signoff.visible {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.fc-ink-caps {
-  font: 700 13.5px/1.35 'Special Elite', monospace;
-  letter-spacing: 1.1px;
-  color: #8b1b12;
-}
-
-.fc-sig-team {
-  margin-top: 2px;
-  font: 600 22px/1.2 'Caveat', cursive;
-  color: #1f2448;
-}
-
-.fc-scene-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 6px;
-}
-
-/* Feedback Form on A4 Paper */
+/* =========================================================
+   Pinned Page 2: Debrief Feedback Form
+   ========================================================= */
 .fc-fb-wrap {
   display: flex;
   flex-direction: column;
@@ -227,13 +434,13 @@
 
 .fc-fb-top h2 {
   margin: 4px 0 2px;
-  font: 700 21px/1.2 'Zilla Slab', Georgia, serif;
+  font: 700 20px/1.2 'Zilla Slab', Georgia, serif;
   color: #18140f;
 }
 
 .fc-lead {
   margin: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   color: #4b4133;
 }
 
@@ -343,7 +550,9 @@
   min-height: 1.2em;
 }
 
-/* Stage 4: Certificate Reveal & Physical Cotton-Paper Certificate */
+/* =========================================================
+   Pinned Page 3: Line-by-Line Animated Cotton-Paper Certificate
+   ========================================================= */
 .fc-btn-unlock {
   background: linear-gradient(135deg, #9b1c12, #6f120b) !important;
   color: #fff4df !important;
@@ -371,45 +580,6 @@
   box-shadow: 0 12px 26px rgba(0, 0, 0, 0.28);
 }
 
-.fc-cert-folder-flap {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  border-radius: 3px;
-  background-color: #cbb065;
-  background-image: var(--tex-manila);
-  background-size: 192px 192px;
-  border: 1px solid #8a6c2d;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: 700 13px/1 'Special Elite', monospace;
-  letter-spacing: 2px;
-  color: #6f120b;
-  transform-origin: top center;
-  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
-}
-
-.fc-cert-dossier.is-opened .fc-cert-folder-flap {
-  transform: perspective(900px) rotateX(108deg);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.fc-cert-outline {
-  position: absolute;
-  inset: 4px;
-  border-radius: 3px;
-  border: 2px solid rgba(155, 28, 18, 0.4);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.35s ease;
-}
-
-.fc-cert-dossier:not(.is-settled) .fc-cert-outline {
-  opacity: 1;
-}
-
 .fc-cert-paper {
   position: relative;
   border-radius: 2px;
@@ -420,22 +590,29 @@
     var(--tex-paper);
   background-size: 100% 100%, 240px 240px;
   color: #17120b;
-  border: 1px solid #9c731c;
   box-shadow: inset 0 0 26px rgba(138, 102, 36, 0.14), 0 4px 14px rgba(0, 0, 0, 0.14);
-  opacity: 0;
-  transform: scale(0.95) translateY(8px);
-  transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.2, 0.85, 0.3, 1);
 }
 
-.fc-cert-dossier.is-unfolded .fc-cert-paper {
-  opacity: 1;
-  transform: scale(1) translateY(0);
+/* Line-by-line outer drawing border traces */
+.fc-draw-line {
+  position: absolute;
+  background: #9c731c;
+  pointer-events: none;
+  z-index: 3;
 }
+
+.fc-draw-top { top: 4px; left: 4px; right: 4px; height: 2px; transform-origin: left center; transform: scaleX(0); transition: transform 0.35s ease; }
+.fc-draw-right { top: 4px; right: 4px; bottom: 4px; width: 2px; transform-origin: top center; transform: scaleY(0); transition: transform 0.3s 0.28s ease; }
+.fc-draw-bottom { bottom: 4px; left: 4px; right: 4px; height: 2px; transform-origin: right center; transform: scaleX(0); transition: transform 0.35s 0.52s ease; }
+.fc-draw-left { top: 4px; left: 4px; bottom: 4px; width: 2px; transform-origin: bottom center; transform: scaleY(0); transition: transform 0.3s 0.78s ease; }
+
+.fc-cert-dossier.is-lines-drawn .fc-draw-top,
+.fc-cert-dossier.is-lines-drawn .fc-draw-bottom { transform: scaleX(1); }
+.fc-cert-dossier.is-lines-drawn .fc-draw-right,
+.fc-cert-dossier.is-lines-drawn .fc-draw-left { transform: scaleY(1); }
 
 .fc-cp-border {
-  border: 2px solid #9c731c;
-  outline: 1px solid rgba(138, 102, 24, 0.42);
-  outline-offset: -6px;
+  border: 1.5px solid rgba(138, 102, 24, 0.45);
   padding: 12px 18px;
   text-align: center;
   display: flex;
@@ -453,7 +630,11 @@
   letter-spacing: 0.9px;
   color: #6f5524;
   margin-bottom: 2px;
+  opacity: 0;
+  transition: opacity 0.35s ease;
 }
+
+.fc-cert-dossier.is-lines-drawn .fc-cp-topmeta { opacity: 1; }
 
 .fc-cp-logo {
   width: 46px;
@@ -463,8 +644,8 @@
   background: #17120b;
   border: 1.5px solid #c89e3c;
   opacity: 0;
-  transform: scale(0.8);
-  transition: opacity 0.45s ease, transform 0.45s ease;
+  transform: scale(0.7);
+  transition: opacity 0.4s ease, transform 0.4s ease;
 }
 
 .fc-cert-dossier.is-logo-in .fc-cp-logo {
@@ -477,6 +658,42 @@
   height: 100%;
   object-fit: contain;
 }
+
+.fc-seq-rule {
+  display: block;
+  width: 240px;
+  max-width: 75%;
+  height: 1.5px;
+  background: #9c731c;
+  margin: 2px auto;
+  transform-origin: center center;
+  transform: scaleX(0);
+  transition: transform 0.45s ease;
+}
+
+.fc-name-rule {
+  width: 320px;
+  max-width: 85%;
+  margin: 1px auto 3px;
+}
+
+.fc-seq-1,
+.fc-seq-2,
+.fc-seq-3,
+.fc-seq-4,
+.fc-seq-5 {
+  opacity: 0;
+  transform: translateY(5px);
+  transition: opacity 0.42s ease, transform 0.42s ease;
+}
+
+.fc-cert-dossier.is-seq-1 .fc-seq-1 { opacity: 1; transform: translateY(0); }
+.fc-cert-dossier.is-seq-2 .fc-seq-2 { opacity: 1; transform: translateY(0); }
+.fc-cert-dossier.is-seq-2 .fc-seq-rule.fc-seq-2 { transform: scaleX(1); }
+.fc-cert-dossier.is-seq-3 .fc-seq-3 { opacity: 1; transform: translateY(0); }
+.fc-cert-dossier.is-seq-3 .fc-name-rule { transform: scaleX(1); }
+.fc-cert-dossier.is-seq-4 .fc-seq-4 { opacity: 1; transform: translateY(0); }
+.fc-cert-dossier.is-seq-5 .fc-seq-5 { opacity: 1; transform: translateY(0); }
 
 .fc-cp-heading {
   font: 700 clamp(15px, 2vw, 20px)/1.15 'Zilla Slab', Georgia, serif;
@@ -491,19 +708,10 @@
 }
 
 .fc-cp-name {
-  margin: 2px 0;
-  padding: 2px 16px;
-  border-bottom: 1.5px solid #9c731c;
+  margin: 2px 0 0;
+  padding: 2px 14px 0;
   font: 700 clamp(20px, 2.7vw, 27px)/1.15 'Zilla Slab', Georgia, serif;
   color: #120e08;
-  opacity: 0;
-  transform: translateY(6px);
-  transition: opacity 0.55s ease, transform 0.55s ease;
-}
-
-.fc-cert-dossier.is-name-in .fc-cp-name {
-  opacity: 1;
-  transform: translateY(0);
 }
 
 .fc-cp-event {
@@ -574,12 +782,19 @@
   border-radius: 50%;
   border: 2px solid #9b1c12;
   color: #9b1c12;
-  transform: rotate(-7deg);
+  transform: rotate(-7deg) scale(1.6);
+  opacity: 0;
   mix-blend-mode: multiply;
   display: flex;
   align-items: center;
   justify-content: center;
   font: 700 7.5px/1.1 'Special Elite', monospace;
+  transition: transform 0.32s cubic-bezier(0.2, 1.3, 0.4, 1), opacity 0.25s ease;
+}
+
+.fc-cert-dossier.is-seal-in .fc-cp-seal {
+  transform: rotate(-7deg) scale(1);
+  opacity: 1;
 }
 
 .fc-cp-qr-col {
@@ -641,7 +856,7 @@
 
 .fc-final-sheet p {
   margin: 0;
-  font: 400 16px/1.55 'Special Elite', monospace;
+  font: 400 15.5px/1.5 'Special Elite', monospace;
   color: #2c2419;
 }
 
@@ -713,39 +928,6 @@
   height: auto;
 }
 
-@keyframes fcCaretBlink {
-  0%, 49% { opacity: 1; }
-  50%, 100% { opacity: 0; }
-}
-
-@media (max-width: 760px) {
-  .fc-fb-grid {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .fc-cp-border {
-    padding: 10px 12px;
-  }
-  .fc-cp-footer {
-    grid-template-columns: 1fr;
-    text-align: center;
-  }
-  .fc-cp-meta-col {
-    align-items: center;
-  }
-  .fc-cp-topmeta {
-    flex-direction: column;
-    align-items: center;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .is-typing::after {
-    animation: none;
-    display: none;
-  }
-}
-
 /* Public /verify Credential Dossier Sheet */
 .verify-shell {
   width: min(560px, 100%);
@@ -774,14 +956,8 @@
   gap: 12px;
 }
 
-.verify-card .stamp {
-  align-self: center;
-}
-
-.verify-card .stamp.ok {
-  border-color: #1e6b36;
-  color: #1e6b36;
-}
+.verify-card .stamp { align-self: center; }
+.verify-card .stamp.ok { border-color: #1e6b36; color: #1e6b36; }
 
 .verify-details {
   width: 100%;
@@ -804,28 +980,56 @@
   text-align: left;
 }
 
-.v-row:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
+.v-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.v-row span { color: #5b4c36; }
+.v-valid { color: #1e6b36; }
+.verify-note { margin: 0; font-size: 14px; color: #3a3022; }
+.verify-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+
+@keyframes fcCaretBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
 }
 
-.v-row span {
-  color: #5b4c36;
+@media (max-width: 760px) {
+  .fc-pinned-clip { display: none; }
+  .sheet-stack-2,
+  .sheet-stack-3 { display: none; }
+  .fc-fb-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .fc-cp-border {
+    padding: 10px 12px;
+  }
+  .fc-cp-footer {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+  .fc-cp-meta-col {
+    align-items: center;
+  }
+  .fc-cp-topmeta {
+    flex-direction: column;
+    align-items: center;
+  }
 }
 
-.v-valid {
-  color: #1e6b36;
-}
-
-.verify-note {
-  margin: 0;
-  font-size: 14px;
-  color: #3a3022;
-}
-
-.verify-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
+@media (prefers-reduced-motion: reduce) {
+  .is-typing::after {
+    animation: none;
+    display: none;
+  }
+  .fc-trifold-letter,
+  .fc-fold-top,
+  .fc-fold-bot,
+  .fc-draw-line,
+  .fc-seq-1,
+  .fc-seq-2,
+  .fc-seq-3,
+  .fc-seq-4,
+  .fc-seq-5,
+  .fc-seq-rule {
+    transition: none !important;
+  }
 }

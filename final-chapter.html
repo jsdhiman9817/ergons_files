@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>The Ergons Files — Final Chapter Dossier</title>
-  <meta name="description" content="Official post-event dossier, appreciation record, feedback, and verifiable Certificate of Participation for The Ergons Files by Ergons Community.">
+  <title>The Ergons Files — Personal Dispatch &amp; Certificate</title>
+  <meta name="description" content="Personal dispatch envelope, typewriter commendation letter, debrief feedback, and verifiable Certificate of Participation for The Ergons Files by Ergons Community.">
   <link rel="icon" type="image/png" href="assets/ergons-logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&family=Caveat:wght@600&display=swap" media="print" data-async-font="1">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&family=Caveat:wght@600&display=swap"></noscript>
-  <link rel="stylesheet" href="styles.css?v=13">
-  <link rel="stylesheet" href="final-chapter.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="final-chapter.css?v=6">
 </head>
 <body class="fc-dossier-body" data-file="final-chapter.html">
 
@@ -43,29 +43,69 @@
         <svg class="clip" width="22" height="52" viewBox="0 0 30 70" fill="none" stroke="#787c85" stroke-width="4" aria-hidden="true">
           <path d="M8 18v36a9 9 0 0 0 18 0V12a10 10 0 0 0-20 0"/>
         </svg>
-        case cleared<br>debrief recorded<br>claim credential
+        3 pinned pages<br>personal dispatch<br>claim credential
       </div>
 
       <div class="page-nav-box">
-        <span class="label">Chapter Pages</span>
+        <span class="label">Pinned Pages</span>
         <div class="page-dots" id="fc-chapter-dots">
-          <span class="page-dot on" data-ch="opening">1</span>
-          <span class="page-dot" data-ch="appreciation">2</span>
-          <span class="page-dot" data-ch="feedback">3</span>
-          <span class="page-dot" data-ch="certificate">4</span>
-          <span class="page-dot" data-ch="final">5</span>
+          <span class="page-dot on" data-ch="letter">P1</span>
+          <span class="page-dot" data-ch="feedback">P2</span>
+          <span class="page-dot" data-ch="certificate">P3</span>
         </div>
       </div>
     </aside>
 
-    <div class="sheet-stage">
-      <div class="sheet-under" aria-hidden="true"></div>
+    <div class="sheet-stage fc-pinned-stage">
+      <div class="sheet-under sheet-stack-3" aria-hidden="true"></div>
+      <div class="sheet-under sheet-stack-2" aria-hidden="true"></div>
+
+      <!-- Envelope + Tri-Fold Emerging Letter Overlay inside Dossier Stage -->
+      <div class="fc-envelope-scene" id="scene-envelope" hidden aria-live="polite">
+        <div class="fc-trifold-deck" id="fc-envelope-deck">
+          <div class="fc-env-pocket-back"></div>
+
+          <!-- Tri-Fold Letter that slides out & unfolds -->
+          <div class="fc-trifold-letter" id="fc-trifold-letter" aria-hidden="true">
+            <div class="fc-fold-panel fc-fold-top">
+              <span class="fc-fold-kicker">ERGONS COMMUNITY · OFFICIAL DISPATCH</span>
+            </div>
+            <div class="fc-fold-panel fc-fold-mid">
+              <strong id="fc-fold-recipient">For Investigator</strong>
+              <span>Case Status: Completed · Personal Letter &amp; Certificate Inside</span>
+            </div>
+            <div class="fc-fold-panel fc-fold-bot">
+              <span class="fc-fold-kicker">UNFOLDING ARCHIVAL SHEET...</span>
+            </div>
+          </div>
+
+          <div class="fc-env-pocket-front">
+            <div class="fc-env-front-head">
+              <span>FROM: <b>ERGONS COMMUNITY</b></span>
+              <span>FOR: <b id="fc-env-name">INVESTIGATOR</b></span>
+            </div>
+            <p class="fc-env-sub">Your personal commendation dossier is sealed inside.</p>
+            <button type="button" class="env-open-wax fc-env-open-btn" id="btn-env-open">
+              <span>OPEN</span>
+              <small>UNFOLD LETTER</small>
+            </button>
+          </div>
+          <div class="fc-env-pocket-flap"></div>
+        </div>
+      </div>
+
       <article class="sheet fc-sheet" id="fc-sheet">
-        <div class="brass-fastener" aria-hidden="true"></div>
+        <div class="brass-fastener fc-pin-fastener" title="Pinned 3-page dossier packet" aria-hidden="true"></div>
+        <div class="fc-pinned-clip" aria-hidden="true">
+          <svg width="26" height="44" viewBox="0 0 30 70" fill="none" stroke="#5f636b" stroke-width="4.2">
+            <path d="M8 18v36a9 9 0 0 0 18 0V12a10 10 0 0 0-20 0"/>
+          </svg>
+          <span>PINNED · 3 PAGES</span>
+        </div>
         <div class="flip-sheen" aria-hidden="true"></div>
 
         <div class="a4-header">
-          <span id="fc-sheet-header">FORM ERG-A4 // FINAL CHAPTER · OPENING DOSSIER</span>
+          <span id="fc-sheet-header">FORM ERG-A4 // PINNED DOSSIER · PAGE 1 OF 3</span>
           <span>210 × 297 MM</span>
         </div>
 
@@ -80,42 +120,26 @@
             </div>
           </section>
 
-          <!-- Stage 1: Personalized Typewriter Opening Sequence -->
-          <section class="a4-page fc-scene" id="scene-opening" hidden>
-            <div class="fc-typewriter-sheet">
+          <!-- Pinned Page 1 of 3: Typewriter Opening + Personal Appreciation Letter -->
+          <section class="a4-page fc-scene" id="scene-letter" hidden>
+            <div class="fc-letter-paper-body">
               <div class="fc-typed-stamp-row">
-                <div class="stamp fc-inline-stamp" id="open-status" aria-live="polite">CASE STATUS: COMPLETED</div>
-                <span class="fc-meta-code">REF // ERGONS-2026</span>
+                <div class="stamp fc-inline-stamp" id="open-status">CASE STATUS: COMPLETED</div>
+                <div class="fc-letter-emblem" id="app-logo-reveal">
+                  <img src="assets/ergons-logo.png" width="44" height="44" decoding="async" alt="Ergons Community emblem">
+                </div>
               </div>
 
               <div class="fc-carriage-lines">
-                <p class="fc-type-line" id="open-line-1"></p>
-                <p class="fc-type-line fc-type-muted" id="open-line-2"></p>
+                <p class="fc-type-line" id="open-line-1" data-text="Every mystery has an ending..."></p>
+                <p class="fc-type-line fc-type-muted" id="open-line-2" data-text="But every investigation leaves behind something valuable."></p>
+                <h1 class="fc-congrats-type" id="open-congrats"></h1>
               </div>
 
-              <h1 class="fc-congrats-type" id="open-congrats"></h1>
-
-              <div class="fc-scene-actions">
-                <button class="btn btn-secondary" type="button" id="btn-skip-opening">Skip Typewriter →</button>
-                <button class="btn" type="button" id="btn-next-opening" hidden>Flip to Personal Dossier →</button>
-              </div>
-            </div>
-          </section>
-
-          <!-- Stage 2: Personal Appreciation Message (Typewriter-Printed Letter on Textured A4) -->
-          <section class="a4-page fc-scene" id="scene-appreciation" hidden>
-            <div class="fc-letter-sheet">
-              <div class="fc-letter-head">
-                <div class="fc-logo-reveal" id="app-logo-reveal">
-                  <img src="assets/ergons-logo.png" width="52" height="52" decoding="async" alt="Ergons Community emblem">
-                </div>
-                <div>
-                  <div class="label">Ergons Community · Personal Commendation</div>
-                  <h2 id="app-salutation">Dear Investigator,</h2>
-                </div>
-              </div>
+              <hr class="fc-paper-rule">
 
               <div class="fc-letter-lines" id="app-lines">
+                <h2 class="fc-salutation-type" id="app-salutation"></h2>
                 <p class="fc-msg-line" data-text="You stepped into The Ergons Files with curiosity, followed the clues, explored the unknown, and became part of something special."></p>
                 <p class="fc-msg-line" data-text="Whether every clue was easy or every answer came instantly, what truly matters is that you participated, explored, and challenged yourself."></p>
                 <p class="fc-msg-line" data-text="At Ergons Community, we believe every curious mind deserves an opportunity to discover something new."></p>
@@ -128,23 +152,23 @@
                 <div class="fc-sig-team">— Team Ergons Community</div>
               </div>
 
-              <div class="fc-scene-actions">
-                <button class="btn btn-secondary" type="button" id="btn-skip-appreciation">Skip Typewriter →</button>
-                <button class="btn" type="button" id="btn-next-appreciation" hidden>Proceed to Feedback →</button>
+              <div class="fc-page-bottom-bar">
+                <button class="btn btn-secondary" type="button" id="btn-skip-typing">Skip Typing →</button>
+                <button class="btn" type="button" id="btn-next-page-1" hidden>Next Page (2 / 3) →</button>
               </div>
             </div>
           </section>
 
-          <!-- Stage 3: Event Feedback Experience -->
+          <!-- Pinned Page 2 of 3: Event Feedback Form -->
           <section class="a4-page fc-scene" id="scene-feedback" hidden>
             <div class="fc-fb-wrap" id="fb-form-wrap">
               <div class="fc-fb-top">
                 <div>
-                  <div class="label">Debrief Record · Optional Before Certificate</div>
+                  <div class="label">Pinned Page 2 of 3 · Debrief Record</div>
                   <h2>BEFORE YOU CLOSE THIS FILE...</h2>
                   <p class="fc-lead">Help us make the next investigation even better.</p>
                 </div>
-                <button class="btn btn-secondary" type="button" id="btn-skip-feedback">Skip to Certificate →</button>
+                <button class="btn btn-secondary" type="button" id="btn-skip-feedback">Skip to Next Page (3 / 3) →</button>
               </div>
 
               <form id="fc-feedback-form" class="fc-fb-grid" novalidate>
@@ -201,14 +225,14 @@
               <div class="stamp">RECORDED</div>
               <h2>YOUR FEEDBACK HAS BEEN RECORDED.</h2>
               <p>Thank you for helping Ergons Community grow.</p>
-              <button class="btn" type="button" id="btn-after-feedback">Continue to Certificate →</button>
+              <button class="btn" type="button" id="btn-after-feedback">Next Page (3 / 3) — Certificate →</button>
             </div>
           </section>
 
-          <!-- Stage 4: Certificate Reveal & Real-Paper Archival Certificate -->
+          <!-- Pinned Page 3 of 3: Line-by-Line Animated Cotton-Paper Certificate & Replay -->
           <section class="a4-page fc-scene" id="scene-certificate" hidden>
             <div class="fc-teaser-box" id="cert-teaser">
-              <div class="label">Official Credential File</div>
+              <div class="label">Pinned Page 3 of 3 · Official Credential</div>
               <h2>ONE LAST THING...</h2>
               <p>Your journey deserves to be remembered.</p>
               <button class="btn fc-btn-unlock" type="button" id="btn-unlock-cert">UNLOCK MY CERTIFICATE</button>
@@ -217,12 +241,13 @@
 
             <div class="fc-cert-stage" id="cert-reveal-stage" hidden>
               <div class="fc-cert-dossier" id="cert-dossier">
-                <div class="fc-cert-folder-flap" aria-hidden="true">
-                  <span>CLASSIFIED // CREDENTIAL RECORD</span>
-                </div>
-                <div class="fc-cert-outline" aria-hidden="true"></div>
-
                 <article class="fc-cert-paper" id="cert-paper" aria-label="Certificate of Participation">
+                  <!-- Animated SVG-free hairline drawing borders -->
+                  <span class="fc-draw-line fc-draw-top" aria-hidden="true"></span>
+                  <span class="fc-draw-line fc-draw-right" aria-hidden="true"></span>
+                  <span class="fc-draw-line fc-draw-bottom" aria-hidden="true"></span>
+                  <span class="fc-draw-line fc-draw-left" aria-hidden="true"></span>
+
                   <div class="fc-cp-border">
                     <div class="fc-cp-topmeta">
                       <span>DOSSIER // ERGONS-FILES-2026</span>
@@ -233,22 +258,24 @@
                       <img src="assets/ergons-logo.png" width="44" height="44" decoding="async" alt="Ergons Community emblem">
                     </div>
 
-                    <div class="fc-cp-heading">CERTIFICATE OF PARTICIPATION</div>
-                    <div class="fc-cp-sub">This certificate is proudly presented to</div>
-                    <div class="fc-cp-name" id="cp-name">—</div>
-                    <div class="fc-cp-for">For successfully participating in</div>
-                    <div class="fc-cp-event">THE ERGONS FILES</div>
-                    <div class="fc-cp-desc">An Online Mystery &amp; Investigation Challenge</div>
-                    <div class="fc-cp-org">Organised by Ergons Community.</div>
-                    <div class="fc-cp-motto">“Learn. Connect. Grow. Together.”</div>
+                    <div class="fc-cp-heading fc-seq-1">CERTIFICATE OF PARTICIPATION</div>
+                    <span class="fc-seq-rule fc-seq-2" aria-hidden="true"></span>
+                    <div class="fc-cp-sub fc-seq-2">This certificate is proudly presented to</div>
+                    <div class="fc-cp-name fc-seq-3" id="cp-name">—</div>
+                    <span class="fc-seq-rule fc-name-rule fc-seq-3" aria-hidden="true"></span>
+                    <div class="fc-cp-for fc-seq-4">For successfully participating in</div>
+                    <div class="fc-cp-event fc-seq-4">THE ERGONS FILES</div>
+                    <div class="fc-cp-desc fc-seq-4">An Online Mystery &amp; Investigation Challenge</div>
+                    <div class="fc-cp-org fc-seq-4">Organised by Ergons Community.</div>
+                    <div class="fc-cp-motto fc-seq-4">“Learn. Connect. Grow. Together.”</div>
 
-                    <div class="fc-cp-footer">
+                    <div class="fc-cp-footer fc-seq-5">
                       <div class="fc-cp-meta-col">
                         <div><small>Certificate ID</small><code id="cp-id">—</code></div>
                         <div><small>Issue Date</small><b id="cp-date">—</b></div>
                       </div>
                       <div class="fc-cp-auth-col">
-                        <div class="fc-cp-seal">VERIFIED<br>ERGONS</div>
+                        <div class="fc-cp-seal" id="cp-seal">VERIFIED<br>ERGONS</div>
                         <small>Authorised by:</small>
                         <b>ERGONS COMMUNITY</b>
                       </div>
@@ -262,16 +289,17 @@
               </div>
 
               <div class="fc-cert-actions" id="cert-actions">
-                <button class="btn btn-secondary" type="button" id="btn-skip-cert-anim">Skip Animation</button>
+                <button class="btn btn-secondary" type="button" id="btn-skip-cert-anim">Skip Drawing</button>
                 <button class="btn" type="button" id="btn-download-pdf" hidden>Download Certificate (PDF)</button>
                 <button class="btn btn-secondary" type="button" id="btn-preview-cert" hidden>Preview Certificate</button>
+                <button class="btn btn-secondary" type="button" id="btn-replay-experience" hidden>↻ Replay</button>
                 <button class="btn" type="button" id="btn-finish-chapter" hidden>Close File →</button>
                 <a class="btn btn-secondary" id="btn-return-site" href="index.html" hidden>Return to Event Website</a>
               </div>
             </div>
           </section>
 
-          <!-- Stage 5: Final Closed File Screen -->
+          <!-- Final Closed File Screen -->
           <section class="a4-page fc-scene" id="scene-final" hidden>
             <div class="fc-final-sheet">
               <div class="fc-final-stamp-bar">
@@ -291,6 +319,7 @@
               </div>
 
               <div class="fc-final-links">
+                <button class="plain" type="button" id="btn-replay-final">↻ Replay Full Envelope &amp; Certificate</button>
                 <button class="plain" type="button" id="btn-reopen-cert">View / Download Certificate</button>
                 <a class="plain" href="index.html">Return to Case Brief</a>
               </div>
@@ -299,7 +328,7 @@
         </div>
 
         <div class="sheet-footer">
-          <span class="a4-dim" id="fc-footer-dim">A4 · FINAL CHAPTER</span>
+          <span class="a4-dim" id="fc-footer-dim">A4 · PINNED PAGE 1 / 3</span>
           <div class="footer-nav">
             <a class="btn btn-secondary" href="index.html">← Case Brief</a>
           </div>
@@ -326,10 +355,10 @@
   </div>
 </div>
 
-<script defer src="textures.js?v=12"></script>
-<script defer src="audio.js?v=12"></script>
-<script defer src="qr.js?v=2"></script>
-<script defer src="cert-pdf.js?v=2"></script>
-<script defer src="final-chapter.js?v=2"></script>
+<script defer src="textures.js?v=14"></script>
+<script defer src="audio.js?v=14"></script>
+<script defer src="qr.js?v=3"></script>
+<script defer src="cert-pdf.js?v=3"></script>
+<script defer src="final-chapter.js?v=3"></script>
 </body>
 </html>

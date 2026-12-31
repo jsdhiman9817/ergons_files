@@ -1,8 +1,6 @@
 /**
- * The Ergons Files — Final Chapter A4 Dossier & Mechanical Typewriter Controller
- * Unifies post-event experience with the Case Folder paper UI, ErgonsAudio foley,
- * mechanical typewriter character-by-character typing with real key/bell sounds,
- * feedback persistence, and high-res cotton-paper Certificate PDF export.
+ * The Ergons Files — Final Chapter: Envelope -> Unfold -> 3-Page Pinned Packet
+ * -> Alphabet Typewriter w/ Sound -> Feedback Page -> Line-by-Line Animated Certificate + Replay
  */
 (function () {
   'use strict';
@@ -19,6 +17,13 @@
   var footerDimEl = document.getElementById('fc-footer-dim');
   var sideStampEl = document.getElementById('fc-side-stamp');
   var chapterDots = Array.prototype.slice.call(document.querySelectorAll('#fc-chapter-dots .page-dot'));
+
+  // Envelope Overlay Elements
+  var envOverlay = document.getElementById('scene-envelope');
+  var envDeck = document.getElementById('fc-envelope-deck');
+  var envNameEl = document.getElementById('fc-env-name');
+  var foldRecEl = document.getElementById('fc-fold-recipient');
+  var btnEnvOpen = document.getElementById('btn-env-open');
 
   function getSaved(k) {
     try { return localStorage.getItem(k) || ''; } catch (e) { return ''; }
@@ -40,7 +45,6 @@
     }
   }
 
-  // Respect saved participant sound choice cleanly (never autoplays un-prompted)
   if (window.ErgonsAudio) {
     if (getSaved('ergons-sound') === '1') window.ErgonsAudio.setEnabled(true);
     if (getSaved('ergons-ambience') === '1') window.ErgonsAudio.setAmbience(true);
@@ -73,20 +77,18 @@
 
   var scenes = {
     loading: document.getElementById('scene-loading'),
-    opening: document.getElementById('scene-opening'),
-    appreciation: document.getElementById('scene-appreciation'),
+    letter: document.getElementById('scene-letter'),
     feedback: document.getElementById('scene-feedback'),
     certificate: document.getElementById('scene-certificate'),
     final: document.getElementById('scene-final')
   };
 
   var chapterTitles = {
-    loading: 'FORM ERG-A4 // FINAL CHAPTER · VERIFYING CLEARANCE',
-    opening: 'FORM ERG-A4 // FINAL CHAPTER · 1 OF 5 · CASE STATUS',
-    appreciation: 'FORM ERG-A4 // FINAL CHAPTER · 2 OF 5 · COMMENDATION',
-    feedback: 'FORM ERG-A4 // FINAL CHAPTER · 3 OF 5 · DEBRIEF FORM',
-    certificate: 'FORM ERG-A4 // FINAL CHAPTER · 4 OF 5 · CERTIFICATE',
-    final: 'FORM ERG-A4 // FINAL CHAPTER · 5 OF 5 · FILE CLOSED'
+    loading: 'FORM ERG-A4 // PINNED DOSSIER · VERIFYING CLEARANCE',
+    letter: 'FORM ERG-A4 // PINNED DOSSIER · PAGE 1 OF 3 · PERSONAL LETTER',
+    feedback: 'FORM ERG-A4 // PINNED DOSSIER · PAGE 2 OF 3 · DEBRIEF FEEDBACK',
+    certificate: 'FORM ERG-A4 // PINNED DOSSIER · PAGE 3 OF 3 · CERTIFICATE',
+    final: 'FORM ERG-A4 // FINAL CHAPTER · FILE CLOSED'
   };
 
   var gateTitle = document.getElementById('fc-gate-title');
@@ -126,8 +128,8 @@
       else sideStampEl.textContent = 'COMPLETED';
     }
     if (footerDimEl) {
-      var idxMap = { loading: 'VERIFICATION', opening: 'CHAPTER 1 / 5', appreciation: 'CHAPTER 2 / 5', feedback: 'CHAPTER 3 / 5', certificate: 'CHAPTER 4 / 5', final: 'CHAPTER 5 / 5' };
-      footerDimEl.textContent = 'A4 · ' + (idxMap[name] || 'FINAL CHAPTER');
+      var map = { loading: 'VERIFYING', letter: 'PINNED PAGE 1 / 3', feedback: 'PINNED PAGE 2 / 3', certificate: 'PINNED PAGE 3 / 3', final: 'FILE CLOSED' };
+      footerDimEl.textContent = 'A4 · ' + (map[name] || 'FINAL CHAPTER');
     }
     chapterDots.forEach(function (dot) {
       dot.classList.toggle('on', dot.dataset.ch === name);
@@ -155,7 +157,7 @@
     }, 170));
   }
 
-  // Real mechanical typewriter character printer onto fibrous paper with clack + bell sounds
+  // Real mechanical typewriter character-by-character printer with key & carriage-bell foley
   function typeLine(el, fullText, msPerChar, done, withEnterBell) {
     if (!el) return done && done();
     if (reducedMotion || msPerChar <= 0) {
@@ -173,12 +175,12 @@
       if (window.ErgonsAudio && window.ErgonsAudio.isEnabled()) {
         if (ch === ' ') {
           window.ErgonsAudio.play('key', 'space');
-        } else if (i % 2 === 1 || i === fullText.length) {
+        } else {
           window.ErgonsAudio.play('key', 'char');
         }
       }
       if (i < fullText.length) {
-        var jitter = ch === '.' || ch === ',' ? msPerChar * 2.2 : (msPerChar * (0.75 + Math.random() * 0.45));
+        var jitter = (ch === '.' || ch === ',') ? msPerChar * 2.0 : (msPerChar * (0.75 + Math.random() * 0.45));
         activeTimers.push(setTimeout(step, jitter));
       } else {
         el.classList.remove('is-typing');
@@ -190,121 +192,153 @@
     })();
   }
 
-  // Stage 1: Opening Dossier Sequence
+  // Stage 0: Sealed Envelope -> Emerge Folded Page -> Unfold onto Pinned Packet Page 1
+  function playUnfoldTransition() {
+    if (!envDeck || !envOverlay) {
+      startLetterTyping(false);
+      return;
+    }
+    envOverlay.hidden = false;
+    envDeck.classList.remove('is-flap-open', 'is-emerged', 'is-unfolded');
+
+    if (reducedMotion) {
+      envOverlay.hidden = true;
+      startLetterTyping(false);
+      return;
+    }
+
+    activeTimers.push(setTimeout(function () {
+      envDeck.classList.add('is-flap-open');
+      if (window.ErgonsAudio) window.ErgonsAudio.play('folderOpen');
+    }, 120));
+
+    activeTimers.push(setTimeout(function () {
+      envDeck.classList.add('is-emerged');
+      if (window.ErgonsAudio) window.ErgonsAudio.play('paperLift');
+    }, 520));
+
+    activeTimers.push(setTimeout(function () {
+      envDeck.classList.add('is-unfolded');
+      if (window.ErgonsAudio) window.ErgonsAudio.play('pageTurn');
+    }, 1180));
+
+    activeTimers.push(setTimeout(function () {
+      envOverlay.hidden = true;
+      startLetterTyping(false);
+    }, 1960));
+  }
+
+  function showSealedEnvelopePrompt(autoOpenImmediately) {
+    clearTimers();
+    applySceneDOM('letter');
+    if (envNameEl) envNameEl.textContent = participantName || 'Investigator';
+    if (foldRecEl) foldRecEl.textContent = 'For ' + (participantName || 'Investigator');
+
+    if (autoOpenImmediately) {
+      playUnfoldTransition();
+      return;
+    }
+    if (envDeck) envDeck.classList.remove('is-flap-open', 'is-emerged', 'is-unfolded');
+    if (envOverlay) envOverlay.hidden = false;
+  }
+
+  if (btnEnvOpen) {
+    btnEnvOpen.addEventListener('click', function () {
+      if (window.ErgonsAudio && !window.ErgonsAudio.isEnabled() && getSaved('ergons-sound') !== '0') {
+        window.ErgonsAudio.setEnabled(true);
+        setSaved('ergons-sound', '1');
+        syncAudioButtons();
+      }
+      playUnfoldTransition();
+    });
+  }
+
+  // Pinned Page 1 of 3: Continuous Typewriter Letter (Opening + Appreciation)
   var openStatusEl = document.getElementById('open-status');
   var openLine1El = document.getElementById('open-line-1');
   var openLine2El = document.getElementById('open-line-2');
   var openCongratsEl = document.getElementById('open-congrats');
-  var btnSkipOpening = document.getElementById('btn-skip-opening');
-  var btnNextOpening = document.getElementById('btn-next-opening');
-
-  function revealOpeningImmediate() {
-    clearTimers();
-    if (openStatusEl) openStatusEl.textContent = 'CASE STATUS: COMPLETED';
-    if (openLine1El) openLine1El.textContent = 'Every mystery has an ending...';
-    if (openLine2El) openLine2El.textContent = 'But every investigation leaves behind something valuable.';
-    if (openCongratsEl) openCongratsEl.textContent = 'Congratulations, ' + participantName + '!';
-    if (btnSkipOpening) btnSkipOpening.hidden = true;
-    if (btnNextOpening) btnNextOpening.hidden = false;
-  }
-
-  function startOpeningSequence() {
-    showScene('opening', false);
-    if (window.ErgonsAudio) window.ErgonsAudio.play('folderOpen');
-    if (btnSkipOpening) btnSkipOpening.hidden = false;
-    if (btnNextOpening) btnNextOpening.hidden = true;
-    if (openStatusEl) openStatusEl.textContent = 'CASE STATUS: COMPLETED';
-    if (openLine1El) openLine1El.textContent = '';
-    if (openLine2El) openLine2El.textContent = '';
-    if (openCongratsEl) openCongratsEl.textContent = '';
-
-    if (reducedMotion) {
-      revealOpeningImmediate();
-      return;
-    }
-
-    if (window.ErgonsAudio) window.ErgonsAudio.play('stamp', 0.25);
-
-    activeTimers.push(setTimeout(function () {
-      typeLine(openLine1El, 'Every mystery has an ending...', 28, function () {
-        activeTimers.push(setTimeout(function () {
-          typeLine(openLine2El, 'But every investigation leaves behind something valuable.', 24, function () {
-            activeTimers.push(setTimeout(function () {
-              typeLine(openCongratsEl, 'Congratulations, ' + participantName + '!', 30, function () {
-                if (btnSkipOpening) btnSkipOpening.hidden = true;
-                if (btnNextOpening) btnNextOpening.hidden = false;
-              }, true);
-            }, 220));
-          }, false);
-        }, 200));
-      }, false);
-    }, 340));
-  }
-
-  if (btnSkipOpening) btnSkipOpening.addEventListener('click', revealOpeningImmediate);
-  if (btnNextOpening) btnNextOpening.addEventListener('click', function () { startAppreciationSequence(); });
-
-  // Stage 2: Appreciation Letter Printed Line-by-Line with Typewriter
   var appLogoReveal = document.getElementById('app-logo-reveal');
   var appSalutation = document.getElementById('app-salutation');
   var appSignoff = document.getElementById('app-signoff');
-  var btnSkipApp = document.getElementById('btn-skip-appreciation');
-  var btnNextApp = document.getElementById('btn-next-appreciation');
+  var btnSkipTyping = document.getElementById('btn-skip-typing');
+  var btnNextPage1 = document.getElementById('btn-next-page-1');
 
-  function revealAppreciationImmediate() {
+  function revealLetterImmediate() {
     clearTimers();
+    if (openStatusEl) openStatusEl.textContent = 'CASE STATUS: COMPLETED';
+    if (openLine1El) openLine1El.textContent = openLine1El.dataset.text || '';
+    if (openLine2El) openLine2El.textContent = openLine2El.dataset.text || '';
+    if (openCongratsEl) openCongratsEl.textContent = 'Congratulations, ' + participantName + '!';
     if (appLogoReveal) appLogoReveal.classList.add('visible');
     if (appSalutation) appSalutation.textContent = 'Dear ' + participantName + ',';
     document.querySelectorAll('#app-lines .fc-msg-line').forEach(function (p) {
       p.textContent = p.dataset.text || '';
     });
     if (appSignoff) appSignoff.classList.add('visible');
-    if (btnSkipApp) btnSkipApp.hidden = true;
-    if (btnNextApp) btnNextApp.hidden = false;
+    if (btnSkipTyping) btnSkipTyping.hidden = true;
+    if (btnNextPage1) btnNextPage1.hidden = false;
   }
 
-  function startAppreciationSequence() {
-    showScene('appreciation', true);
-    var lines = Array.prototype.slice.call(document.querySelectorAll('#app-lines .fc-msg-line'));
-    lines.forEach(function (p) { p.textContent = ''; });
+  function startLetterTyping(animateFlip) {
+    showScene('letter', animateFlip);
+    if (btnSkipTyping) btnSkipTyping.hidden = false;
+    if (btnNextPage1) btnNextPage1.hidden = true;
+    if (openStatusEl) openStatusEl.textContent = 'CASE STATUS: COMPLETED';
+    if (openLine1El) openLine1El.textContent = '';
+    if (openLine2El) openLine2El.textContent = '';
+    if (openCongratsEl) openCongratsEl.textContent = '';
     if (appSalutation) appSalutation.textContent = '';
-    if (btnSkipApp) btnSkipApp.hidden = false;
-    if (btnNextApp) btnNextApp.hidden = true;
     if (appLogoReveal) appLogoReveal.classList.remove('visible');
     if (appSignoff) appSignoff.classList.remove('visible');
+    var paragraphs = Array.prototype.slice.call(document.querySelectorAll('#app-lines .fc-msg-line'));
+    paragraphs.forEach(function (p) { p.textContent = ''; });
 
     if (reducedMotion) {
-      revealAppreciationImmediate();
+      revealLetterImmediate();
       return;
     }
 
-    activeTimers.push(setTimeout(function () {
-      if (appLogoReveal) appLogoReveal.classList.add('visible');
-      typeLine(appSalutation, 'Dear ' + participantName + ',', 26, function () {
-        var idx = 0;
-        function nextParagraph() {
-          if (idx >= lines.length) {
-            if (appSignoff) appSignoff.classList.add('visible');
-            if (window.ErgonsAudio) window.ErgonsAudio.play('stamp', 0.12);
-            if (btnSkipApp) btnSkipApp.hidden = true;
-            if (btnNextApp) btnNextApp.hidden = false;
-            return;
-          }
-          var lineEl = lines[idx++];
-          var text = lineEl.dataset.text || '';
-          typeLine(lineEl, text, 17, function () {
-            activeTimers.push(setTimeout(nextParagraph, 180));
-          }, idx === lines.length);
-        }
-        nextParagraph();
-      }, false);
-    }, 240));
+    if (window.ErgonsAudio) window.ErgonsAudio.play('stamp', 0.15);
+
+    var steps = [
+      function (next) { typeLine(openLine1El, openLine1El.dataset.text, 22, next, false); },
+      function (next) { typeLine(openLine2El, openLine2El.dataset.text, 19, next, false); },
+      function (next) { typeLine(openCongratsEl, 'Congratulations, ' + participantName + '!', 24, next, true); },
+      function (next) {
+        if (appLogoReveal) appLogoReveal.classList.add('visible');
+        typeLine(appSalutation, 'Dear ' + participantName + ',', 20, next, false);
+      }
+    ];
+    paragraphs.forEach(function (pEl, idx) {
+      steps.push(function (next) {
+        typeLine(pEl, pEl.dataset.text || '', 13, next, idx === paragraphs.length - 1);
+      });
+    });
+
+    var sIdx = 0;
+    (function runNextStep() {
+      if (sIdx >= steps.length) {
+        if (appSignoff) appSignoff.classList.add('visible');
+        if (window.ErgonsAudio) window.ErgonsAudio.play('stamp', 0.1);
+        if (btnSkipTyping) btnSkipTyping.hidden = true;
+        if (btnNextPage1) btnNextPage1.hidden = false;
+        return;
+      }
+      steps[sIdx++](function () {
+        activeTimers.push(setTimeout(runNextStep, 140));
+      });
+    })();
   }
 
-  if (btnSkipApp) btnSkipApp.addEventListener('click', revealAppreciationImmediate);
-  if (btnNextApp) btnNextApp.addEventListener('click', function () { enterFeedbackOrCertificate(); });
+  if (btnSkipTyping) btnSkipTyping.addEventListener('click', revealLetterImmediate);
+  if (btnNextPage1) {
+    btnNextPage1.addEventListener('click', function () {
+      enterFeedbackStage(true);
+    });
+  }
 
-  // Stage 3: Debrief Feedback Form
+  // Pinned Page 2 of 3: Debrief Feedback
   var fbFormWrap = document.getElementById('fb-form-wrap');
   var fbThanksWrap = document.getElementById('fb-thanks-wrap');
   var fbForm = document.getElementById('fc-feedback-form');
@@ -395,12 +429,8 @@
     });
   });
 
-  function enterFeedbackOrCertificate() {
-    if (issuedCert) {
-      enterCertificateStage(true);
-      return;
-    }
-    showScene('feedback', true);
+  function enterFeedbackStage(animateFlip) {
+    showScene('feedback', animateFlip);
     if (existingFeedback) {
       if (fbFormWrap) fbFormWrap.hidden = true;
       if (fbThanksWrap) fbThanksWrap.hidden = false;
@@ -459,15 +489,15 @@
         })
         .catch(function () {
           if (btnSubmitFb) btnSubmitFb.disabled = false;
-          if (fbMsg) fbMsg.textContent = 'Network issue. Your draft is saved — please retry or continue to certificate.';
+          if (fbMsg) fbMsg.textContent = 'Network issue. Your draft is saved — please retry or skip to Certificate.';
         });
     });
   }
 
-  if (btnSkipFb) btnSkipFb.addEventListener('click', function () { enterCertificateStage(true); });
-  if (btnAfterFb) btnAfterFb.addEventListener('click', function () { enterCertificateStage(true); });
+  if (btnSkipFb) btnSkipFb.addEventListener('click', function () { enterCertificateStage(true, true); });
+  if (btnAfterFb) btnAfterFb.addEventListener('click', function () { enterCertificateStage(true, true); });
 
-  // Stage 4: Certificate Reveal & PDF Export
+  // Pinned Page 3 of 3: Animated Line-by-Line Certificate + Replay
   var certTeaser = document.getElementById('cert-teaser');
   var certStage = document.getElementById('cert-reveal-stage');
   var certDossier = document.getElementById('cert-dossier');
@@ -476,6 +506,7 @@
   var btnSkipCertAnim = document.getElementById('btn-skip-cert-anim');
   var btnDownloadPdf = document.getElementById('btn-download-pdf');
   var btnPreviewCert = document.getElementById('btn-preview-cert');
+  var btnReplayExp = document.getElementById('btn-replay-experience');
   var btnFinishChapter = document.getElementById('btn-finish-chapter');
   var btnReturnSite = document.getElementById('btn-return-site');
 
@@ -506,24 +537,30 @@
   function settleCertificateImmediate() {
     clearTimers();
     if (certDossier) {
-      certDossier.classList.add('is-opened', 'is-unfolded', 'is-name-in', 'is-logo-in', 'is-settled');
+      certDossier.classList.add(
+        'is-lines-drawn', 'is-logo-in', 'is-seq-1', 'is-seq-2', 'is-seq-3', 'is-seq-4', 'is-seq-5', 'is-seal-in'
+      );
     }
     if (btnSkipCertAnim) btnSkipCertAnim.hidden = true;
     if (btnDownloadPdf) btnDownloadPdf.hidden = false;
     if (btnPreviewCert) btnPreviewCert.hidden = false;
+    if (btnReplayExp) btnReplayExp.hidden = false;
     if (btnFinishChapter) btnFinishChapter.hidden = false;
     if (btnReturnSite) btnReturnSite.hidden = false;
   }
 
-  function playCertificateReveal() {
+  function playCertificateLineDraw() {
     if (certTeaser) certTeaser.hidden = true;
     if (certStage) certStage.hidden = false;
     if (certDossier) {
-      certDossier.classList.remove('is-opened', 'is-unfolded', 'is-name-in', 'is-logo-in', 'is-settled');
+      certDossier.classList.remove(
+        'is-lines-drawn', 'is-logo-in', 'is-seq-1', 'is-seq-2', 'is-seq-3', 'is-seq-4', 'is-seq-5', 'is-seal-in'
+      );
     }
     if (btnSkipCertAnim) btnSkipCertAnim.hidden = false;
     if (btnDownloadPdf) btnDownloadPdf.hidden = true;
     if (btnPreviewCert) btnPreviewCert.hidden = true;
+    if (btnReplayExp) btnReplayExp.hidden = true;
     if (btnFinishChapter) btnFinishChapter.hidden = true;
     if (btnReturnSite) btnReturnSite.hidden = true;
 
@@ -532,32 +569,61 @@
       return;
     }
 
+    // Sequence: Borders trace line-by-line -> emblem -> heading -> divider -> name+underline -> event -> footer+QR -> red seal stamp
     activeTimers.push(setTimeout(function () {
-      if (certDossier) certDossier.classList.add('is-opened');
-      if (window.ErgonsAudio) window.ErgonsAudio.play('folderOpen');
-    }, 180));
-    activeTimers.push(setTimeout(function () {
-      if (certDossier) certDossier.classList.add('is-unfolded');
+      if (certDossier) certDossier.classList.add('is-lines-drawn');
       if (window.ErgonsAudio) window.ErgonsAudio.play('paperLift');
-    }, 600));
-    activeTimers.push(setTimeout(function () {
-      if (certDossier) certDossier.classList.add('is-name-in');
-      if (window.ErgonsAudio) window.ErgonsAudio.play('stamp');
-    }, 1050));
+    }, 120));
+
     activeTimers.push(setTimeout(function () {
       if (certDossier) certDossier.classList.add('is-logo-in');
-      if (window.ErgonsAudio) window.ErgonsAudio.play('bell');
-    }, 1450));
-    activeTimers.push(setTimeout(settleCertificateImmediate, 1850));
+      if (window.ErgonsAudio) window.ErgonsAudio.play('key', 'char');
+    }, 620));
+
+    activeTimers.push(setTimeout(function () {
+      if (certDossier) certDossier.classList.add('is-seq-1');
+      if (window.ErgonsAudio) window.ErgonsAudio.play('key', 'char');
+    }, 920));
+
+    activeTimers.push(setTimeout(function () {
+      if (certDossier) certDossier.classList.add('is-seq-2');
+      if (window.ErgonsAudio) window.ErgonsAudio.play('key', 'space');
+    }, 1220));
+
+    activeTimers.push(setTimeout(function () {
+      if (certDossier) certDossier.classList.add('is-seq-3');
+      if (window.ErgonsAudio) window.ErgonsAudio.play('key', 'enter');
+    }, 1580));
+
+    activeTimers.push(setTimeout(function () {
+      if (certDossier) certDossier.classList.add('is-seq-4');
+      if (window.ErgonsAudio) window.ErgonsAudio.play('key', 'char');
+    }, 1940));
+
+    activeTimers.push(setTimeout(function () {
+      if (certDossier) certDossier.classList.add('is-seq-5');
+      if (window.ErgonsAudio) window.ErgonsAudio.play('paperSettle');
+    }, 2300));
+
+    activeTimers.push(setTimeout(function () {
+      if (certDossier) certDossier.classList.add('is-seal-in');
+      if (window.ErgonsAudio) {
+        window.ErgonsAudio.play('stamp');
+        window.ErgonsAudio.play('bell');
+      }
+    }, 2680));
+
+    activeTimers.push(setTimeout(settleCertificateImmediate, 3050));
   }
 
-  function enterCertificateStage(animateFlip) {
+  function enterCertificateStage(animateFlip, animateDrawWhenIssued) {
     showScene('certificate', animateFlip);
     if (issuedCert) {
       populateCertificateCard(issuedCert);
       if (certTeaser) certTeaser.hidden = true;
       if (certStage) certStage.hidden = false;
-      settleCertificateImmediate();
+      if (animateDrawWhenIssued) playCertificateLineDraw();
+      else settleCertificateImmediate();
       return;
     }
     if (certTeaser) certTeaser.hidden = false;
@@ -588,7 +654,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: '{}'
           }).catch(function () {});
-          playCertificateReveal();
+          playCertificateLineDraw();
         })
         .catch(function () {
           btnUnlockCert.disabled = false;
@@ -598,6 +664,20 @@
   }
 
   if (btnSkipCertAnim) btnSkipCertAnim.addEventListener('click', settleCertificateImmediate);
+
+  function triggerFullReplay() {
+    if (window.ErgonsAudio && !window.ErgonsAudio.isEnabled() && getSaved('ergons-sound') !== '0') {
+      window.ErgonsAudio.setEnabled(true);
+      setSaved('ergons-sound', '1');
+      syncAudioButtons();
+    }
+    showSealedEnvelopePrompt(true);
+  }
+
+  if (btnReplayExp) btnReplayExp.addEventListener('click', triggerFullReplay);
+
+  var btnReplayFinal = document.getElementById('btn-replay-final');
+  if (btnReplayFinal) btnReplayFinal.addEventListener('click', triggerFullReplay);
 
   function handleDownloadPdf(btn) {
     if (!issuedCert || !window.ErgonsCert) return;
@@ -653,11 +733,19 @@
   var btnReopenCert = document.getElementById('btn-reopen-cert');
   if (btnReopenCert) {
     btnReopenCert.addEventListener('click', function () {
-      enterCertificateStage(true);
+      enterCertificateStage(true, false);
     });
   }
 
-  // Boot: authenticate & mark surprise opened cleanly via backend
+  // Boot: verify server clearance & determine entry point
+  var fromEnvelope = /[?&]from=envelope\b/.test(window.location.search || '');
+  try {
+    if (sessionStorage.getItem('ergons-envelope-launch') === '1') {
+      fromEnvelope = true;
+      sessionStorage.removeItem('ergons-envelope-launch');
+    }
+  } catch (e) {}
+
   fetch('/api/surprise/open', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -685,13 +773,15 @@
         if (participantId) localStorage.setItem('ergons-surprise-opened-' + participantId, '1');
       } catch (e) {}
 
-      if (issuedCert) {
+      if (fromEnvelope) {
+        showSealedEnvelopePrompt(true);
+      } else if (issuedCert) {
         populateCertificateCard(issuedCert);
-        enterCertificateStage(false);
+        enterCertificateStage(false, false);
       } else if (res.data.surprise && res.data.surprise.completedAt) {
-        enterFeedbackOrCertificate();
+        enterFeedbackStage(false);
       } else {
-        startOpeningSequence();
+        showSealedEnvelopePrompt(false);
       }
     })
     .catch(function () {
