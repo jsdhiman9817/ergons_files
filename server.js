@@ -997,7 +997,11 @@ async function handleRequest(req, res) {
       if (!isEventActive()) {
         return sendJson(res, 403, { ok: false, error: 'Event has not started yet.' });
       }
-      const sess = getParticipantSession(req);
+      let sess = getParticipantSession(req);
+      if (sess && sess.nameReady && lvlNum > (sess.profile.unlockedLevel || 1) && IS_VERCEL && db.mode === 'supabase') {
+        await ensureFreshParticipant(sess.profile.investigationId, true);
+        sess = getParticipantSession(req);
+      }
       if (!sess || !sess.nameReady) {
         return sendJson(res, 401, { ok: false, error: 'Please verify your Investigation ID and save your name first.' });
       }
@@ -1310,8 +1314,9 @@ async function handleRequest(req, res) {
 
       const cleanAnswers = requiredIds.map((qid) => answerById.get(qid));
 
+      const safeInvSlug = String(p.investigationId || '').replace(/[^A-Z0-9_-]/gi, '').slice(0, 48);
       const entry = {
-        id: 'sub_' + crypto.randomBytes(6).toString('hex'),
+        id: 'sub_' + safeInvSlug + '_L' + lvlNum,
         vid,
         name: p.name,
         email: p.email,
@@ -1351,6 +1356,8 @@ async function handleRequest(req, res) {
       }
       broadcastAdminSnapshot();
 
+      const nextLevelData = lvlNum < 5 ? (store.levels[lvlNum + 1] || store.levels[String(lvlNum + 1)] || null) : null;
+
       return sendJson(res, 200, {
         ok: true,
         id: entry.id,
@@ -1358,7 +1365,8 @@ async function handleRequest(req, res) {
         replacedExisting,
         unlockedLevel: p.unlockedLevel,
         completedLevels: p.completedLevels,
-        eventCompleted: isParticipantCompleted(p)
+        eventCompleted: isParticipantCompleted(p),
+        nextLevel: nextLevelData
       });
     }
 

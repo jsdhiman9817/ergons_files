@@ -608,35 +608,38 @@ class ErgonsDB {
     try {
       const invId = String(s.investigationId || '').trim().toUpperCase();
       const lvlStr = String(s.level || '').trim();
-      if (invId && lvlStr) {
-        const delRes = await this.request(
-          `submissions?investigation_id=eq.${encodeURIComponent(invId)}&level=eq.${encodeURIComponent(lvlStr)}`,
-          {
-            method: 'DELETE',
-            headers: this.headers({ Prefer: 'return=minimal' })
-          }
-        );
-        if (!delRes.ok) {
-          const delErr = this.errMsg(delRes, 'HTTP ' + delRes.status);
-          console.error('[DB] delete prior level submission failed:', delErr);
-        }
-      }
-      const res = await this.request('submissions', {
+      const row = [{
+        id: s.id,
+        vid: s.vid || '',
+        investigation_id: invId,
+        name: s.name,
+        email: s.email,
+        mobile: s.mobile || '',
+        college: s.college || '',
+        level: lvlStr,
+        answers: s.answers || [],
+        submitted_at: s.submittedAt
+      }];
+
+      let res = await this.request('submissions?on_conflict=id', {
         method: 'POST',
-        headers: this.headers({ Prefer: 'return=minimal' }),
-        body: JSON.stringify([{
-          id: s.id,
-          vid: s.vid || '',
-          investigation_id: invId,
-          name: s.name,
-          email: s.email,
-          mobile: s.mobile || '',
-          college: s.college || '',
-          level: lvlStr,
-          answers: s.answers || [],
-          submitted_at: s.submittedAt
-        }])
+        headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify(row)
       });
+
+      // Fallback only if a legacy random-ID row for same (investigation_id, level) triggers 409 unique conflict
+      if (!res.ok && res.status === 409 && invId && lvlStr) {
+        await this.request(
+          `submissions?investigation_id=eq.${encodeURIComponent(invId)}&level=eq.${encodeURIComponent(lvlStr)}`,
+          { method: 'DELETE', headers: this.headers({ Prefer: 'return=minimal' }) }
+        );
+        res = await this.request('submissions?on_conflict=id', {
+          method: 'POST',
+          headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+          body: JSON.stringify(row)
+        });
+      }
+
       if (!res.ok) {
         const error = this.errMsg(res, 'HTTP ' + res.status);
         console.error('[DB] insertSubmission failed:', error);

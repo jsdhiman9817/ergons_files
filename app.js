@@ -179,9 +179,25 @@
         void sheet.offsetWidth;
         sheet.classList.add(reverse ? 'flip-out-prev' : 'flip-out-next');
       }
+      var hasCachedNext = Boolean(levelCache[targetLvl]);
+      if (!hasCachedNext) {
+        // Start fetching immediately without waiting for flip timeout
+        loadLevelFromDB(targetLvl);
+      }
       setTimeout(function () {
         applyEventStateUI();
-        loadLevelFromDB(targetLvl);
+        if (hasCachedNext || levelCache[targetLvl]) {
+          renderLevelFromDB(levelCache[targetLvl]);
+        } else {
+          var loadingRoot = document.getElementById('level-pages-root');
+          if (loadingRoot) {
+            loadingRoot.innerHTML =
+              '<div class="a4-page active" data-page="1">' +
+              '<h2>Opening Level ' + targetLvl + ' Dossier...</h2>' +
+              '<p class="lead">Retrieving your unlocked case file from the server.</p>' +
+              '</div>';
+          }
+        }
         if (sheet && !calm) {
           sheet.classList.remove('flip-out-next', 'flip-out-prev');
           void sheet.offsetWidth;
@@ -359,13 +375,29 @@
           window.ErgonsAudio.play('stamp');
           window.ErgonsAudio.play('bell');
         }
-        if (verifiedParticipant && res.data.unlockedLevel) {
-          verifiedParticipant.unlockedLevel = res.data.unlockedLevel;
+        serverEventState = 'started';
+        if (!verifiedParticipant) {
+          verifiedParticipant = {
+            investigationId: getSaved('ergons-investigation-id') || '',
+            name: getSaved('ergons-name') || 'Investigator',
+            email: getSaved('ergons-email') || '',
+            nameReady: true,
+            unlockedLevel: res.data.unlockedLevel || Math.min(5, levelNum + 1),
+            completedLevels: Array.isArray(res.data.completedLevels) ? res.data.completedLevels : [levelNum]
+          };
+        } else {
+          verifiedParticipant.nameReady = true;
+          if (res.data.unlockedLevel) verifiedParticipant.unlockedLevel = res.data.unlockedLevel;
           if (Array.isArray(res.data.completedLevels)) {
             verifiedParticipant.completedLevels = res.data.completedLevels;
           }
-          if (levelNum < 5 && res.data.unlockedLevel >= levelNum + 1) {
-            prefetchLevel(levelNum + 1);
+        }
+        if (levelNum < 5) {
+          var unlockedNext = Math.max(levelNum + 1, verifiedParticipant.unlockedLevel || (levelNum + 1));
+          if (res.data.nextLevel && res.data.nextLevel.level_number) {
+            levelCache[Number(res.data.nextLevel.level_number)] = res.data.nextLevel;
+          } else {
+            prefetchLevel(unlockedNext);
           }
         }
         applyEventStateUI();
@@ -376,11 +408,15 @@
         if (levelNum < 5) {
           var nextLvl = levelNum + 1;
           if (msgEl) {
-            msgEl.textContent = 'Submitted (' + res.data.id + ' · ' + timeStr + replacedNote + ')! Unlocking Level ' + nextLvl + '...';
+            msgEl.textContent = 'Submitted (' + res.data.id + ' · ' + timeStr + replacedNote + ')! Opening Level ' + nextLvl + '...';
           }
           setTimeout(function () {
-            navigateWithFlip('level-' + nextLvl + '.html', false);
-          }, 420);
+            if (canAccessFile('level-' + nextLvl + '.html')) {
+              navigateWithFlip('level-' + nextLvl + '.html', false);
+            } else {
+              window.location.href = 'level-' + nextLvl + '.html';
+            }
+          }, 260);
         } else {
           if (msgEl) {
             msgEl.textContent = 'Final Level 5 Submitted! Receipt ID: ' + res.data.id + ' (' + timeStr + replacedNote + ').';
@@ -1360,7 +1396,30 @@
         levelCache[levelNum] = res.data.level;
         renderLevelFromDB(res.data.level);
       })
-      .catch(function () {});
+      .catch(function () {
+        var root = document.getElementById('level-pages-root');
+        if (root) {
+          root.innerHTML = '';
+          var page = document.createElement('div');
+          page.className = 'a4-page active';
+          page.dataset.page = '1';
+          var h2 = document.createElement('h2');
+          h2.textContent = 'Connection Interrupted';
+          var errP = document.createElement('p');
+          errP.textContent = 'Could not load Level ' + levelNum + ' due to a network timeout. Click retry below.';
+          var btnP = document.createElement('p');
+          var retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.className = 'btn';
+          retryBtn.textContent = 'Retry Loading Level ' + levelNum;
+          retryBtn.addEventListener('click', function () { loadLevelFromDB(levelNum); });
+          btnP.appendChild(retryBtn);
+          page.appendChild(h2);
+          page.appendChild(errP);
+          page.appendChild(btnP);
+          root.appendChild(page);
+        }
+      });
   }
 
   function typeTitle() {
