@@ -875,7 +875,7 @@ async function ensureFreshParticipant(invId, force) {
     return Object.hasOwn(store.participants, invId) ? store.participants[invId] : null;
   }
   const lastAt = participantSyncedAt.get(invId) || 0;
-  if (!force && Object.hasOwn(store.participants, invId) && Date.now() - lastAt < 8000) {
+  if (!force && Object.hasOwn(store.participants, invId) && Date.now() - lastAt < 25000) {
     return store.participants[invId];
   }
   const fresh = await db.fetchParticipantById(invId);
@@ -1357,6 +1357,7 @@ async function handleRequest(req, res) {
       broadcastAdminSnapshot();
 
       const nextLevelData = lvlNum < 5 ? (store.levels[lvlNum + 1] || store.levels[String(lvlNum + 1)] || null) : null;
+      const completedAll = isParticipantCompleted(p);
 
       return sendJson(res, 200, {
         ok: true,
@@ -1365,7 +1366,9 @@ async function handleRequest(req, res) {
         replacedExisting,
         unlockedLevel: p.unlockedLevel,
         completedLevels: p.completedLevels,
-        eventCompleted: isParticipantCompleted(p),
+        eventCompleted: completedAll,
+        participantId: p.investigationId,
+        participantName: p.name,
         nextLevel: nextLevelData
       });
     }
@@ -1382,17 +1385,24 @@ async function handleRequest(req, res) {
         return sendJson(res, 403, { ok: false, error: 'Complete all 5 levels before unlocking the Final Chapter.' });
       }
       const invId = sess.profile.investigationId;
-      const existingState = await getFinalState(invId);
+      const cachedSurprise = Object.hasOwn(store.surprises, invId) ? store.surprises[invId] : null;
       const now = new Date().toISOString();
-      const record = {
+      let record = cachedSurprise || {
         participantId: invId,
         eventId: EVENT_ID,
-        openedAt: (existingState.surprise && existingState.surprise.openedAt) || now,
-        completedAt: (existingState.surprise && existingState.surprise.completedAt) || null
+        openedAt: now,
+        completedAt: null
       };
-      const dbRes = await db.upsertSurprise(record);
-      if (dbRes && !dbRes.ok) {
-        return sendJson(res, 502, { ok: false, error: 'Could not save surprise state: ' + dbRes.error });
+
+      const [existingState, upsertRes] = await Promise.all([
+        getFinalState(invId),
+        cachedSurprise ? Promise.resolve({ ok: true }) : db.upsertSurprise(record)
+      ]);
+      if (upsertRes && !upsertRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Could not save surprise state: ' + upsertRes.error });
+      }
+      if (existingState && existingState.surprise) {
+        record = existingState.surprise;
       }
       store.surprises[invId] = record;
       flushStoreAsync();
@@ -1401,8 +1411,8 @@ async function handleRequest(req, res) {
         participantId: invId,
         participantName: sess.profile.name,
         surprise: record,
-        feedback: existingState.feedback || null,
-        certificate: existingState.certificate || null
+        feedback: existingState ? existingState.feedback : null,
+        certificate: existingState ? existingState.certificate : null
       });
     }
 

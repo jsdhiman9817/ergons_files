@@ -39,6 +39,61 @@
     ctx.restore();
   }
 
+  var cachedPaperTile = null;
+
+  function buildCottonPaperTile() {
+    if (cachedPaperTile) return cachedPaperTile;
+    var size = 256;
+    var tile = document.createElement('canvas');
+    tile.width = size;
+    tile.height = size;
+    var tctx = tile.getContext('2d');
+    tctx.fillStyle = '#f3ebd3';
+    tctx.fillRect(0, 0, size, size);
+
+    var seed = 4049;
+    function rand() {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+
+    // Fine mineral & rag cotton paper grain
+    var img = tctx.getImageData(0, 0, size, size);
+    var d = img.data;
+    for (var i = 0; i < d.length; i += 4) {
+      var n = (rand() - 0.5) * 14;
+      d[i] = Math.min(255, Math.max(0, d[i] + n));
+      d[i + 1] = Math.min(255, Math.max(0, d[i + 1] + n * 0.94));
+      d[i + 2] = Math.min(255, Math.max(0, d[i + 2] + n * 0.8));
+    }
+    tctx.putImageData(img, 0, 0);
+
+    // Subtle organic cellulose fibers & warm flecks
+    for (var f = 0; f < 460; f++) {
+      var fx = rand() * size;
+      var fy = rand() * size;
+      var ang = rand() * Math.PI * 2;
+      var len = 2 + rand() * 5.5;
+      tctx.beginPath();
+      tctx.lineWidth = 0.5 + rand() * 0.5;
+      tctx.strokeStyle =
+        rand() > 0.45
+          ? 'rgba(136, 108, 62, ' + (0.04 + rand() * 0.06).toFixed(3) + ')'
+          : 'rgba(255, 250, 236, ' + (0.08 + rand() * 0.1).toFixed(3) + ')';
+      tctx.moveTo(fx, fy);
+      tctx.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len);
+      tctx.stroke();
+    }
+    for (var k = 0; k < 28; k++) {
+      tctx.fillStyle = 'rgba(122, 92, 48, ' + (0.06 + rand() * 0.08).toFixed(3) + ')';
+      tctx.beginPath();
+      tctx.arc(rand() * size, rand() * size, 0.7 + rand() * 1.1, 0, Math.PI * 2);
+      tctx.fill();
+    }
+    cachedPaperTile = tile;
+    return tile;
+  }
+
   function renderCertificateCanvas(cert, logoImg) {
     var W = 2480;
     var H = 1754;
@@ -47,50 +102,47 @@
     c.height = H;
     var ctx = c.getContext('2d');
 
-    // Outer obsidian dossier backdrop
-    var bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.42, 120, W * 0.5, H * 0.5, W * 0.72);
-    bgGrad.addColorStop(0, '#1e1912');
-    bgGrad.addColorStop(0.55, '#120f0b');
-    bgGrad.addColorStop(1, '#090705');
-    ctx.fillStyle = bgGrad;
+    // Warm archival manila & charcoal outer backing rim
+    var backGrad = ctx.createRadialGradient(W * 0.5, H * 0.45, 200, W * 0.5, H * 0.5, W * 0.75);
+    backGrad.addColorStop(0, '#2c2216');
+    backGrad.addColorStop(1, '#15100a');
+    ctx.fillStyle = backGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle warm gold ambient spotlight
-    var glow = ctx.createRadialGradient(W * 0.5, H * 0.34, 40, W * 0.5, H * 0.34, 920);
-    glow.addColorStop(0, 'rgba(212, 175, 55, 0.14)');
-    glow.addColorStop(1, 'rgba(212, 175, 55, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, W, H);
+    // Outer brass & aged cardstock border
+    ctx.strokeStyle = '#c89e3c';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(52, 48, W - 104, H - 96);
 
-    // Inner ivory parchment field with dark framed borders
+    // Physical Textured Cotton Archival Paper Sheet
     var padX = 86;
     var padY = 82;
     var innerW = W - padX * 2;
     var innerH = H - padY * 2;
 
-    // Gold outer frame line
-    ctx.strokeStyle = '#c89e3c';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(52, 48, W - 104, H - 96);
+    var paperPattern = ctx.createPattern(buildCottonPaperTile(), 'repeat');
+    if (paperPattern) {
+      ctx.fillStyle = paperPattern;
+      ctx.fillRect(padX, padY, innerW, innerH);
+    } else {
+      ctx.fillStyle = '#f3ebd3';
+      ctx.fillRect(padX, padY, innerW, innerH);
+    }
 
-    ctx.strokeStyle = 'rgba(212, 175, 55, 0.42)';
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(66, 62, W - 132, H - 124);
-
-    // Ivory parchment card inside
-    var ivGrad = ctx.createLinearGradient(padX, padY, padX, padY + innerH);
-    ivGrad.addColorStop(0, '#faf5e4');
-    ivGrad.addColorStop(0.5, '#f5eed8');
-    ivGrad.addColorStop(1, '#efe4c5');
-    ctx.fillStyle = ivGrad;
+    // Subtle aged parchment edge vignette across paper sheet
+    var paperVignette = ctx.createRadialGradient(W * 0.5, H * 0.48, innerW * 0.25, W * 0.5, H * 0.5, innerW * 0.68);
+    paperVignette.addColorStop(0, 'rgba(255, 251, 240, 0.28)');
+    paperVignette.addColorStop(0.75, 'rgba(222, 202, 152, 0.14)');
+    paperVignette.addColorStop(1, 'rgba(138, 102, 46, 0.26)');
+    ctx.fillStyle = paperVignette;
     ctx.fillRect(padX, padY, innerW, innerH);
 
-    // Inner gold border inside ivory card
-    ctx.strokeStyle = '#b68928';
+    // Inner archival double rules inside textured cotton paper
+    ctx.strokeStyle = '#9c731c';
     ctx.lineWidth = 3.5;
     ctx.strokeRect(padX + 18, padY + 18, innerW - 36, innerH - 36);
 
-    ctx.strokeStyle = 'rgba(138, 102, 24, 0.38)';
+    ctx.strokeStyle = 'rgba(122, 86, 20, 0.45)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(padX + 30, padY + 30, innerW - 60, innerH - 60);
 
@@ -211,12 +263,13 @@
     ctx.font = '700 29px "Courier New", monospace';
     ctx.fillText(formatIssueDate(cert.issueDate), padX + 86, footY + 156);
 
-    // Bottom Center: Authorisation block + circular stamp
+    // Bottom Center: Authorisation block + distressed ink stamp
     ctx.textAlign = 'center';
     ctx.save();
     ctx.translate(W * 0.5, footY + 34);
-    ctx.strokeStyle = 'rgba(138, 102, 24, 0.72)';
-    ctx.lineWidth = 3;
+    ctx.rotate(-0.08);
+    ctx.strokeStyle = 'rgba(155, 28, 18, 0.82)';
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(0, 0, 74, 0, Math.PI * 2);
     ctx.stroke();
@@ -224,7 +277,7 @@
     ctx.arc(0, 0, 62, 0, Math.PI * 2);
     ctx.lineWidth = 1.5;
     ctx.stroke();
-    ctx.fillStyle = '#7d5714';
+    ctx.fillStyle = '#9b1c12';
     ctx.font = '700 18px "Courier New", monospace';
     ctx.fillText('VERIFIED', 0, -8);
     ctx.fillText('ERGONS', 0, 16);

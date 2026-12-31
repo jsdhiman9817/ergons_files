@@ -422,15 +422,23 @@
             msgEl.textContent = 'Final Level 5 Submitted! Receipt ID: ' + res.data.id + ' (' + timeStr + replacedNote + ').';
           }
           if (verifiedParticipant) {
+            if (res.data.participantName) verifiedParticipant.name = res.data.participantName;
+            if (res.data.participantId) verifiedParticipant.investigationId = res.data.participantId;
             verifiedParticipant.completed = Boolean(
               res.data.eventCompleted ||
               (Array.isArray(res.data.completedLevels) && res.data.completedLevels.length >= 5)
             );
           }
+          try {
+            sessionStorage.setItem('ergons-final-prefetch', JSON.stringify({
+              participantId: verifiedParticipant ? verifiedParticipant.investigationId : '',
+              participantName: verifiedParticipant ? verifiedParticipant.name : ''
+            }));
+          } catch (e) {}
           if (window.ErgonsSurprise && verifiedParticipant && verifiedParticipant.completed) {
             setTimeout(function () {
               window.ErgonsSurprise.sync(verifiedParticipant, verifiedParticipant.surpriseStatus || null, true);
-            }, 650);
+            }, 220);
           }
         }
       })

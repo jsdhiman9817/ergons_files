@@ -1342,30 +1342,30 @@ textarea:focus {
   margin: 12mm;
 }
 
-/* Final Chapter Persistent Nav Pill & Exit Surprise Modal */
+/* Final Chapter Persistent Nav Pill & Paper-Dossier Exit Surprise Modal */
 .surprise-banner {
   margin-left: auto;
+  margin-right: 225px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 6px 14px;
   border-radius: 3px 3px 0 0;
-  background: linear-gradient(135deg, #211a0f, #382a13);
-  color: #f3d27a;
-  border: 1px solid rgba(212, 168, 83, 0.65);
+  background-color: #9b1c12;
+  color: #fff5e1;
+  border: 1px solid rgba(110, 20, 12, 0.75);
   border-bottom: none;
-  font: 700 12.5px/1 'Zilla Slab', Georgia, serif;
+  font: 700 12.5px/1 'Special Elite', monospace;
   letter-spacing: 0.9px;
   text-transform: uppercase;
   text-decoration: none;
-  box-shadow: 0 -2px 12px rgba(212, 168, 83, 0.22);
-  transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s ease, background-color 0.2s ease;
 }
 
 .surprise-banner:hover {
   transform: translateY(-2px);
-  background: linear-gradient(135deg, #2e2414, #4c3919);
-  color: #fff3cc;
+  background-color: #7c140c;
 }
 
 .surprise-banner[hidden],
@@ -1381,45 +1381,37 @@ textarea:focus {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: radial-gradient(circle at 50% 35%, rgba(64, 48, 18, 0.34), rgba(6, 6, 9, 0.92) 72%);
-  backdrop-filter: blur(6px);
-  animation: surpriseBackdropIn 0.35s ease both;
+  background: rgba(18, 12, 7, 0.84);
+  animation: surpriseBackdropIn 0.3s ease both;
 }
 
 .surprise-jacket {
   position: relative;
   width: min(100%, 490px);
-  padding: 36px 32px 30px;
-  border-radius: 6px;
-  background: linear-gradient(165deg, #161519 0%, #0d0c10 100%);
-  border: 1px solid rgba(212, 168, 83, 0.55);
+  padding: 30px 28px 26px;
+  border-radius: 4px;
+  background-color: #cbb065;
+  background-image: var(--tex-manila);
+  background-size: 192px 192px;
+  border: 2px solid #8a6c2d;
   box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.85),
-    0 0 42px rgba(212, 168, 83, 0.16),
-    inset 0 1px 0 rgba(255, 232, 175, 0.18);
+    inset 0 0 0 10px rgba(246, 239, 217, 0.92),
+    inset 0 0 0 11px rgba(138, 102, 24, 0.45),
+    0 24px 64px rgba(0, 0, 0, 0.72);
   text-align: center;
-  color: #f4efe3;
-  animation: surpriseDossierOpen 0.55s cubic-bezier(0.18, 0.9, 0.25, 1) both;
-}
-
-.surprise-jacket::before {
-  content: '';
-  position: absolute;
-  inset: 9px;
-  border: 1px solid rgba(212, 168, 83, 0.22);
-  border-radius: 3px;
-  pointer-events: none;
+  color: #18140f;
+  animation: surpriseDossierOpen 0.5s cubic-bezier(0.18, 0.9, 0.25, 1) both;
 }
 
 .surprise-seal {
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 14px;
+  width: 60px;
+  height: 60px;
+  margin: 0 auto 12px;
   border-radius: 50%;
-  padding: 7px;
-  background: radial-gradient(circle at 35% 30%, #2a2234, #0f0d14 85%);
-  border: 2px solid rgba(212, 168, 83, 0.78);
-  box-shadow: 0 0 22px rgba(212, 168, 83, 0.28);
+  padding: 6px;
+  background: radial-gradient(circle at 35% 30%, #272233, #110e17 85%);
+  border: 2px solid rgba(184, 148, 65, 0.85);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1433,45 +1425,43 @@ textarea:focus {
 
 .surprise-kicker {
   font: 700 11px/1.3 'Special Elite', monospace;
-  letter-spacing: 2.2px;
-  color: #d4a853;
-  margin-bottom: 10px;
+  letter-spacing: 1.8px;
+  color: #841810;
+  margin-bottom: 8px;
 }
 
 .surprise-jacket h2 {
   margin: 0 0 10px;
-  font: 700 clamp(20px, 3.2vw, 25px)/1.25 'Zilla Slab', Georgia, serif;
-  color: #fff6dc;
-  letter-spacing: 0.6px;
+  font: 700 clamp(20px, 3vw, 24px)/1.25 'Zilla Slab', Georgia, serif;
+  color: #18140f;
 }
 
 .surprise-copy {
-  margin: 0 auto 24px;
+  margin: 0 auto 20px;
   max-width: 36ch;
-  font: 400 16px/1.55 'Zilla Slab', Georgia, serif;
-  color: rgba(244, 239, 227, 0.82);
+  font: 400 15.5px/1.5 'Special Elite', monospace;
+  color: #362d20;
 }
 
 .surprise-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 13px 26px;
-  border-radius: 3px;
-  background: linear-gradient(135deg, #d4a853 0%, #b5852e 100%);
-  color: #100e09;
-  font: 700 14px/1 'Zilla Slab', Georgia, serif;
-  letter-spacing: 1.5px;
+  padding: 12px 24px;
+  border-radius: 2px;
+  background: #9b1c12;
+  color: #fff6e5;
+  font: 700 14px/1 'Special Elite', monospace;
+  letter-spacing: 1.3px;
   text-transform: uppercase;
   text-decoration: none;
-  box-shadow: 0 8px 24px rgba(212, 168, 83, 0.36);
-  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  box-shadow: 0 4px 14px rgba(155, 28, 18, 0.35);
+  transition: transform 0.2s ease, background-color 0.2s ease;
 }
 
 .surprise-cta:hover {
   transform: translateY(-2px);
-  box-shadow: 0 12px 30px rgba(212, 168, 83, 0.5);
-  filter: brightness(1.06);
+  background: #7c140c;
 }
 
 .surprise-dismiss {
@@ -1480,14 +1470,14 @@ textarea:focus {
   background: none;
   border: none;
   padding: 6px 10px;
-  color: rgba(244, 239, 227, 0.6);
+  color: #4b3e2b;
   font: 400 13px/1.3 'Zilla Slab', Georgia, serif;
   text-decoration: underline;
   cursor: pointer;
 }
 
 .surprise-dismiss:hover {
-  color: #f4efe3;
+  color: #18140f;
 }
 
 @keyframes surpriseBackdropIn {
@@ -1502,11 +1492,12 @@ textarea:focus {
 
 @media (max-width: 960px) {
   .surprise-banner {
+    margin-right: 0;
     font-size: 11px;
     padding: 5px 10px;
   }
   .surprise-jacket {
-    padding: 28px 20px 24px;
+    padding: 24px 18px 20px;
   }
 }
 
