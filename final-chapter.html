@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>The Ergons Files — The Final Chapter</title>
+  <link rel="icon" type="image/png" href="assets/ergons-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&family=Cinzel:wght@600;700&display=swap" media="print" data-async-font="1">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;600;700&family=Special+Elite&display=swap"></noscript>
+  <link rel="stylesheet" href="final-chapter.css?v=2">
+</head>
+<body class="fc-body">
+
+<canvas id="fc-dust" class="fc-dust" aria-hidden="true"></canvas>
+<div class="fc-rays" aria-hidden="true"></div>
+
+<header class="fc-topbar">
+  <div class="fc-brand">
+    <img src="assets/ergons-logo.png" width="34" height="34" decoding="async" alt="Ergons Community emblem">
+    <span>THE ERGONS FILES — THE FINAL CHAPTER</span>
+  </div>
+  <div class="fc-top-actions">
+    <button id="fc-sound-btn" class="fc-pill-btn" type="button" aria-pressed="false">Sound: off</button>
+    <a class="fc-pill-btn" href="index.html">Case Brief</a>
+  </div>
+</header>
+
+<main class="fc-viewport" id="fc-app">
+  <!-- Loading / Gating Gate -->
+  <section class="fc-scene active" id="scene-loading" aria-live="polite">
+    <div class="fc-card fc-center">
+      <div class="fc-logo-wrap">
+        <img src="assets/ergons-logo.png" width="60" height="60" decoding="async" alt="Ergons Community">
+      </div>
+      <div class="fc-kicker">Ergons Community · Final Dossier</div>
+      <h1 id="fc-gate-title">Verifying Case Completion...</h1>
+      <p class="fc-sub" id="fc-gate-desc">Confirming your authenticated investigation clearance.</p>
+      <a class="fc-btn fc-btn-gold" id="fc-gate-btn" href="index.html" hidden>Return to Case Brief</a>
+    </div>
+  </section>
+
+  <!-- Stage 1: Personalized Opening Sequence -->
+  <section class="fc-scene" id="scene-opening" hidden>
+    <div class="fc-card fc-center fc-opening-card">
+      <div class="fc-classified-badge" id="open-status"></div>
+      <p class="fc-type-line" id="open-line-1"></p>
+      <p class="fc-type-line fc-muted" id="open-line-2"></p>
+      <h1 class="fc-congrats" id="open-congrats"></h1>
+      <div class="fc-scene-actions">
+        <button class="fc-btn fc-btn-ghost" type="button" id="btn-skip-opening">Skip Animation →</button>
+        <button class="fc-btn fc-btn-gold" type="button" id="btn-next-opening" hidden>Open Personal Dossier →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stage 2: Personal Appreciation Message -->
+  <section class="fc-scene" id="scene-appreciation" hidden>
+    <div class="fc-card fc-letter">
+      <div class="fc-letter-head">
+        <div class="fc-logo-reveal" id="app-logo-reveal">
+          <img src="assets/ergons-logo.png" width="56" height="56" decoding="async" alt="Ergons Community emblem">
+        </div>
+        <div>
+          <div class="fc-kicker">Ergons Community · Personal Commendation</div>
+          <h2 id="app-salutation">Dear Investigator,</h2>
+        </div>
+      </div>
+
+      <div class="fc-letter-lines" id="app-lines">
+        <p class="fc-msg-line">You stepped into The Ergons Files with curiosity, followed the clues, explored the unknown, and became part of something special.</p>
+        <p class="fc-msg-line">Whether every clue was easy or every answer came instantly, what truly matters is that you participated, explored, and challenged yourself.</p>
+        <p class="fc-msg-line">At Ergons Community, we believe every curious mind deserves an opportunity to discover something new.</p>
+        <p class="fc-msg-line">Thank you for being part of The Ergons Files.</p>
+      </div>
+
+      <div class="fc-letter-signoff" id="app-signoff">
+        <div class="fc-gold-caps">YOU WERE PART OF THE STORY.</div>
+        <div class="fc-gold-caps">THE STORY DOESN'T END HERE.</div>
+        <div class="fc-team">— Team Ergons Community</div>
+      </div>
+
+      <div class="fc-scene-actions">
+        <button class="fc-btn fc-btn-ghost" type="button" id="btn-skip-appreciation">Skip Animation →</button>
+        <button class="fc-btn fc-btn-gold" type="button" id="btn-next-appreciation" hidden>Proceed to Final Feedback →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stage 3: Event Feedback Experience -->
+  <section class="fc-scene" id="scene-feedback" hidden>
+    <div class="fc-card fc-feedback-card" id="fb-form-wrap">
+      <div class="fc-fb-header">
+        <div>
+          <div class="fc-kicker">Debrief Record</div>
+          <h2>BEFORE YOU CLOSE THIS FILE...</h2>
+          <p class="fc-sub">Help us make the next investigation even better.</p>
+        </div>
+        <button class="fc-btn fc-btn-ghost" type="button" id="btn-skip-feedback">Skip to Certificate →</button>
+      </div>
+
+      <form id="fc-feedback-form" class="fc-fb-grid" novalidate>
+        <div class="fc-field">
+          <label>A. Overall experience <span class="fc-req">*</span></label>
+          <div class="fc-stars" id="fb-stars" role="radiogroup" aria-label="Overall rating out of 5 stars">
+            <button type="button" class="fc-star" data-star="1" aria-label="1 star">★</button>
+            <button type="button" class="fc-star" data-star="2" aria-label="2 stars">★</button>
+            <button type="button" class="fc-star" data-star="3" aria-label="3 stars">★</button>
+            <button type="button" class="fc-star" data-star="4" aria-label="4 stars">★</button>
+            <button type="button" class="fc-star" data-star="5" aria-label="5 stars">★</button>
+          </div>
+        </div>
+
+        <div class="fc-field">
+          <label>B. How would you rate the difficulty? <span class="fc-req">*</span></label>
+          <div class="fc-choices" id="fb-difficulty">
+            <button type="button" class="fc-chip" data-diff="Too Easy">Too Easy</button>
+            <button type="button" class="fc-chip" data-diff="Just Right">Just Right</button>
+            <button type="button" class="fc-chip" data-diff="Challenging">Challenging</button>
+            <button type="button" class="fc-chip" data-diff="Too Difficult">Too Difficult</button>
+          </div>
+        </div>
+
+        <div class="fc-field fc-span-2">
+          <label>C. What did you enjoy most? <span class="fc-req">*</span></label>
+          <div class="fc-choices" id="fb-enjoyed">
+            <button type="button" class="fc-chip" data-enj="Mystery and investigation concept">Mystery and investigation concept</button>
+            <button type="button" class="fc-chip" data-enj="Finding clues">Finding clues</button>
+            <button type="button" class="fc-chip" data-enj="Research and problem-solving">Research and problem-solving</button>
+            <button type="button" class="fc-chip" data-enj="Multiple levels">Multiple levels</button>
+            <button type="button" class="fc-chip" data-enj="Overall experience">Overall experience</button>
+          </div>
+        </div>
+
+        <div class="fc-field">
+          <label for="fb-improve">D. What can we improve? <span class="fc-opt">(Optional)</span></label>
+          <textarea id="fb-improve" rows="2" maxlength="800" placeholder="Share suggestions for future challenges..."></textarea>
+        </div>
+
+        <div class="fc-field">
+          <label for="fb-comments">E. Additional comments <span class="fc-opt">(Optional)</span></label>
+          <textarea id="fb-comments" rows="2" maxlength="800" placeholder="Any final note for Team Ergons..."></textarea>
+        </div>
+
+        <div class="fc-span-2 fc-fb-footer">
+          <span class="fc-status-msg" id="fb-msg" role="status"></span>
+          <button class="fc-btn fc-btn-gold" type="submit" id="btn-submit-feedback">Submit Feedback</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="fc-card fc-center" id="fb-thanks-wrap" hidden>
+      <div class="fc-stamp ok">RECORDED</div>
+      <h2>YOUR FEEDBACK HAS BEEN RECORDED.</h2>
+      <p class="fc-sub">Thank you for helping Ergons Community grow.</p>
+      <button class="fc-btn fc-btn-gold" type="button" id="btn-after-feedback">Continue →</button>
+    </div>
+  </section>
+
+  <!-- Stage 4: Certificate Reveal Experience -->
+  <section class="fc-scene" id="scene-certificate" hidden>
+    <!-- Pre-Unlock Teaser -->
+    <div class="fc-card fc-center" id="cert-teaser">
+      <div class="fc-kicker">Final Credential</div>
+      <h2>ONE LAST THING...</h2>
+      <p class="fc-sub">Your journey deserves to be remembered.</p>
+      <button class="fc-btn fc-btn-gold fc-btn-glow" type="button" id="btn-unlock-cert">UNLOCK MY CERTIFICATE</button>
+      <div class="fc-status-msg" id="cert-err-msg" role="status"></div>
+    </div>
+
+    <!-- Animated Dossier Reveal + Settled Certificate View -->
+    <div class="fc-cert-stage" id="cert-reveal-stage" hidden>
+      <div class="fc-cert-dossier" id="cert-dossier">
+        <div class="fc-cert-folder-flap" aria-hidden="true">
+          <span>CLASSIFIED // CREDENTIAL FILE</span>
+        </div>
+        <div class="fc-cert-outline" aria-hidden="true"></div>
+        <div class="fc-cert-burst" aria-hidden="true"></div>
+
+        <article class="fc-cert-paper" id="cert-paper" aria-label="Certificate of Participation">
+          <div class="fc-cp-border">
+            <div class="fc-cp-topmeta">
+              <span>DOSSIER // ERGONS-FILES-2026</span>
+              <span>OFFICIAL PARTICIPATION RECORD</span>
+            </div>
+
+            <div class="fc-cp-logo">
+              <img src="assets/ergons-logo.png" width="48" height="48" decoding="async" alt="Ergons Community emblem">
+            </div>
+
+            <div class="fc-cp-heading">CERTIFICATE OF PARTICIPATION</div>
+            <div class="fc-cp-sub">This certificate is proudly presented to</div>
+            <div class="fc-cp-name" id="cp-name">—</div>
+            <div class="fc-cp-for">For successfully participating in</div>
+            <div class="fc-cp-event">THE ERGONS FILES</div>
+            <div class="fc-cp-desc">An Online Mystery &amp; Investigation Challenge</div>
+            <div class="fc-cp-org">Organised by Ergons Community.</div>
+            <div class="fc-cp-motto">“Learn. Connect. Grow. Together.”</div>
+
+            <div class="fc-cp-footer">
+              <div class="fc-cp-meta-col">
+                <div><small>Certificate ID</small><code id="cp-id">—</code></div>
+                <div><small>Issue Date</small><b id="cp-date">—</b></div>
+              </div>
+              <div class="fc-cp-auth-col">
+                <div class="fc-cp-seal">VERIFIED<br>ERGONS</div>
+                <small>Authorised by:</small>
+                <b>ERGONS COMMUNITY</b>
+              </div>
+              <div class="fc-cp-qr-col">
+                <div class="fc-cp-qr" id="cp-qr"></div>
+                <small>Scan to Verify</small>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="fc-cert-actions" id="cert-actions">
+        <button class="fc-btn fc-btn-ghost" type="button" id="btn-skip-cert-anim">Skip Animation</button>
+        <button class="fc-btn fc-btn-gold" type="button" id="btn-download-pdf" hidden>Download Certificate (PDF)</button>
+        <button class="fc-btn fc-btn-ghost" type="button" id="btn-preview-cert" hidden>Preview Certificate</button>
+        <button class="fc-btn fc-btn-gold" type="button" id="btn-finish-chapter" hidden>Close File →</button>
+        <a class="fc-btn fc-btn-ghost" id="btn-return-site" href="index.html" hidden>Return to Event Website</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stage 5: Final Screen -->
+  <section class="fc-scene" id="scene-final" hidden>
+    <div class="fc-card fc-center fc-final-card">
+      <div class="fc-logo-wrap">
+        <img src="assets/ergons-logo.png" width="60" height="60" decoding="async" alt="Ergons Community emblem">
+      </div>
+      <div class="fc-stamp">FILE CLOSED</div>
+      <h1>FILE CLOSED.<br><span>BUT YOUR NEXT CHAPTER IS WAITING.</span></h1>
+      <p class="fc-sub">Thank you for being part of The Ergons Files.<br>Stay curious. Keep exploring. Keep growing.</p>
+      <div class="fc-team">— Ergons Community</div>
+
+      <div class="fc-final-cta">
+        <a class="fc-btn fc-btn-gold" href="https://ergonscommunity.in/" target="_blank" rel="noopener noreferrer">Visit Ergons Community</a>
+        <a class="fc-btn fc-btn-ghost" href="https://ergonscommunity.in/" target="_blank" rel="noopener noreferrer">Explore More Opportunities</a>
+      </div>
+
+      <div class="fc-final-links">
+        <button class="fc-text-link" type="button" id="btn-reopen-cert">View / Download Certificate</button>
+        <a class="fc-text-link" href="index.html">Return to Case Brief</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- High-Res Certificate Preview Modal -->
+<div class="fc-modal-backdrop" id="cert-preview-modal" hidden role="dialog" aria-modal="true" aria-label="High resolution certificate preview">
+  <div class="fc-modal-box">
+    <div class="fc-modal-bar">
+      <span>Official Certificate Preview</span>
+      <div class="fc-modal-btns">
+        <button type="button" class="fc-btn fc-btn-gold" id="modal-download-pdf">Download PDF</button>
+        <button type="button" class="fc-btn fc-btn-ghost" id="modal-close-preview">✕ Close</button>
+      </div>
+    </div>
+    <div class="fc-modal-img-wrap">
+      <img id="cert-preview-img" alt="Rendered Certificate of Participation">
+    </div>
+  </div>
+</div>
+
+<script defer src="qr.js?v=1"></script>
+<script defer src="cert-pdf.js?v=1"></script>
+<script defer src="final-chapter.js?v=1"></script>
+</body>
+</html>

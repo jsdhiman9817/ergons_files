@@ -371,17 +371,31 @@
         applyEventStateUI();
 
         var timeStr = new Date(res.data.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        var replacedNote = res.data.replacedExisting ? ' · Replaced previous submission' : '';
         if (msgEl) msgEl.dataset.submitted = '1';
         if (levelNum < 5) {
           var nextLvl = levelNum + 1;
           if (msgEl) {
-            msgEl.textContent = 'Submitted (' + res.data.id + ' · ' + timeStr + ')! Unlocking Level ' + nextLvl + '...';
+            msgEl.textContent = 'Submitted (' + res.data.id + ' · ' + timeStr + replacedNote + ')! Unlocking Level ' + nextLvl + '...';
           }
           setTimeout(function () {
             navigateWithFlip('level-' + nextLvl + '.html', false);
           }, 420);
-        } else if (msgEl) {
-          msgEl.textContent = 'Final Level 5 Submitted! Receipt ID: ' + res.data.id + ' (' + timeStr + ').';
+        } else {
+          if (msgEl) {
+            msgEl.textContent = 'Final Level 5 Submitted! Receipt ID: ' + res.data.id + ' (' + timeStr + replacedNote + ').';
+          }
+          if (verifiedParticipant) {
+            verifiedParticipant.completed = Boolean(
+              res.data.eventCompleted ||
+              (Array.isArray(res.data.completedLevels) && res.data.completedLevels.length >= 5)
+            );
+          }
+          if (window.ErgonsSurprise && verifiedParticipant && verifiedParticipant.completed) {
+            setTimeout(function () {
+              window.ErgonsSurprise.sync(verifiedParticipant, verifiedParticipant.surpriseStatus || null, true);
+            }, 650);
+          }
         }
       })
       .catch(function () {
@@ -780,6 +794,14 @@
         var coverOpen = cover && !cover.hidden;
         wrap.inert = shouldShowOverlay || Boolean(coverOpen);
       }
+    }
+
+    if (window.ErgonsSurprise) {
+      window.ErgonsSurprise.sync(
+        verifiedParticipant,
+        verifiedParticipant ? verifiedParticipant.surpriseStatus : null,
+        false
+      );
     }
 
     updateProgress();
@@ -1291,6 +1313,14 @@
     bindQuestionInputs(pagesRoot);
     bindSubmitButtons(pagesRoot);
     buildPageDots();
+    if (window.ErgonsSurprise) {
+      window.ErgonsSurprise.sync(
+        verifiedParticipant,
+        verifiedParticipant ? verifiedParticipant.surpriseStatus : null,
+        false
+      );
+    }
+
     updateProgress();
     applyPageDOM(currentPage);
   }

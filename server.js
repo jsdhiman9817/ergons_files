@@ -34,14 +34,23 @@ const DATA_DIR = IS_VERCEL ? path.join(os.tmpdir(), 'ergons-data') : path.join(R
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const CASE_DEADLINE = '2027-01-10T23:59:00+05:30';
 const CASE_DEADLINE_MS = new Date(CASE_DEADLINE).getTime();
+const EVENT_ID = 'ERGONS-FILES-2026';
 
 const PUBLIC_ASSETS = new Map([
   ['/index.html', { rel: 'index.html', mime: 'text/html; charset=utf-8', isHtml: true }],
+  ['/final-chapter.html', { rel: 'final-chapter.html', mime: 'text/html; charset=utf-8', isHtml: true }],
+  ['/verify.html', { rel: 'verify.html', mime: 'text/html; charset=utf-8', isHtml: true }],
   ['/styles.css', { rel: 'styles.css', mime: 'text/css; charset=utf-8', isHtml: false }],
+  ['/final-chapter.css', { rel: 'final-chapter.css', mime: 'text/css; charset=utf-8', isHtml: false }],
   ['/admin.html', { rel: 'admin.html', mime: 'text/html; charset=utf-8', isHtml: true }],
   ['/admin.css', { rel: 'admin.css', mime: 'text/css; charset=utf-8', isHtml: false }],
   ['/admin.js', { rel: 'admin.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
   ['/app.js', { rel: 'app.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/final-chapter.js', { rel: 'final-chapter.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/surprise.js', { rel: 'surprise.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/qr.js', { rel: 'qr.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/cert-pdf.js', { rel: 'cert-pdf.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
+  ['/verify.js', { rel: 'verify.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
   ['/audio.js', { rel: 'audio.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
   ['/guard.js', { rel: 'guard.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
   ['/textures.js', { rel: 'textures.js', mime: 'application/javascript; charset=utf-8', isHtml: false }],
@@ -103,8 +112,55 @@ let store = {
   participants: {}, // UPPERCASE_ID -> { investigationId, name, mobile, email, college, verified, nameUpdatedAt }
   levels: {}, // 1..5 -> { level_number, title, stamp, subtitle, notes, pages }
   visitors: {},
-  submissions: []
+  submissions: [],
+  surprises: {}, // UPPERCASE_ID -> { participantId, eventId, openedAt, completedAt }
+  feedbacks: {}, // UPPERCASE_ID -> { id, participantId, eventId, rating, difficulty, enjoyed, improvement, comments, submittedAt }
+  certificates: {} // UPPERCASE_ID -> { certificateId, participantId, eventId, participantName, issueDate, verificationStatus }
 };
+
+function isParticipantCompleted(p) {
+  if (!p || !Array.isArray(p.completedLevels)) return false;
+  const done = new Set(p.completedLevels.map((n) => Number(n)));
+  return [1, 2, 3, 4, 5].every((lvl) => done.has(lvl));
+}
+
+async function getFinalState(invId) {
+  const id = String(invId || '').trim().toUpperCase();
+  if (!id) return { surprise: null, feedback: null, certificate: null };
+  let surprise = Object.hasOwn(store.surprises, id) ? store.surprises[id] : null;
+  let feedback = Object.hasOwn(store.feedbacks, id) ? store.feedbacks[id] : null;
+  let certificate = Object.hasOwn(store.certificates, id) ? store.certificates[id] : null;
+
+  if (db.mode === 'supabase') {
+    const remote = await db.fetchFinalExperienceState(id, EVENT_ID);
+    if (remote) {
+      if (remote.surprise) {
+        store.surprises[id] = remote.surprise;
+        surprise = remote.surprise;
+      }
+      if (remote.feedback) {
+        store.feedbacks[id] = remote.feedback;
+        feedback = remote.feedback;
+      }
+      if (remote.certificate) {
+        store.certificates[id] = remote.certificate;
+        certificate = remote.certificate;
+      }
+    }
+  }
+  return { surprise, feedback, certificate };
+}
+
+function buildSurpriseStatusPayload(state) {
+  const s = state || {};
+  return {
+    openedAt: s.surprise ? s.surprise.openedAt : null,
+    completedAt: s.surprise ? s.surprise.completedAt : null,
+    feedbackSubmitted: Boolean(s.feedback),
+    feedback: s.feedback || null,
+    certificate: s.certificate || null
+  };
+}
 
 function defaultLevelsMap() {
   const map = {};
@@ -210,6 +266,9 @@ function ensureDataStore() {
           : defaultLevelsMap();
         store.visitors = parsed.visitors && typeof parsed.visitors === 'object' ? parsed.visitors : {};
         store.submissions = Array.isArray(parsed.submissions) ? parsed.submissions : [];
+        store.surprises = parsed.surprises && typeof parsed.surprises === 'object' ? parsed.surprises : {};
+        store.feedbacks = parsed.feedbacks && typeof parsed.feedbacks === 'object' ? parsed.feedbacks : {};
+        store.certificates = parsed.certificates && typeof parsed.certificates === 'object' ? parsed.certificates : {};
       }
     } catch (err) {
       console.error('Could not parse existing store.json, starting fresh:', err.message);
@@ -533,7 +592,9 @@ function buildAdminSnapshot() {
       totalHits,
       totalSubmissions: store.submissions.length,
       totalParticipants: participantsList.length,
-      totalLevels: levelsSummary.length
+      totalLevels: levelsSummary.length,
+      totalFeedback: Object.keys(store.feedbacks || {}).length,
+      totalCertificates: Object.keys(store.certificates || {}).length
     },
     levels: levelsSummary,
     participants: participantsList,
@@ -585,11 +646,16 @@ function broadcastAdminSnapshot() {
 // Sealed HTML shell returned by server if someone accesses level-X.html before event starts / without verification / when closed
 function renderSealedPage(mode) {
   const isClosed = mode === 'closed';
-  const title = isClosed ? 'Event is Closed' : 'Case File Classified';
-  const stamp = isClosed ? 'EVENT CLOSED' : 'LOCKED';
+  const isFinalLocked = mode === 'final_locked';
+  const title = isClosed
+    ? 'Event is Closed'
+    : (isFinalLocked ? 'Final Chapter Sealed' : 'Case File Classified');
+  const stamp = isClosed ? 'EVENT CLOSED' : (isFinalLocked ? 'INCOMPLETE' : 'LOCKED');
   const desc = isClosed
     ? 'The Ergons Files event has been closed by the organizers.'
-    : 'Case files and level details are kept sealed on the server until the event starts and your Investigation ID is verified on the Case Brief.';
+    : (isFinalLocked
+        ? 'The Final Chapter and Certificate unlock only after all 5 levels are completed and verified by the server.'
+        : 'Case files and level details are kept sealed on the server until the event starts and your Investigation ID is verified on the Case Brief.');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -650,8 +716,23 @@ function serveStatic(req, res, rawPathname) {
   const lower = cleanPath.toLowerCase();
   if (lower === '/') cleanPath = '/index.html';
   else if (lower === '/admin' || lower === '/admin/') cleanPath = '/admin.html';
+  else if (lower === '/verify' || lower === '/verify/') cleanPath = '/verify.html';
+  else if (lower === '/final-chapter' || lower === '/final-chapter/') cleanPath = '/final-chapter.html';
 
   let cacheKey = cleanPath.toLowerCase();
+
+  if (cacheKey === '/final-chapter.html') {
+    const sess = getParticipantSession(req);
+    if (!sess) {
+      res.writeHead(302, Object.assign({}, SECURITY_HEADERS, { Location: '/index.html', 'Cache-Control': 'no-store' }));
+      res.end();
+      return;
+    }
+    if (!isParticipantCompleted(sess.profile)) {
+      sendHtml(res, 403, renderSealedPage('final_locked'));
+      return;
+    }
+  }
 
   // Server-side protection: do NOT send level HTML or proofs until event is active, participant verified, AND previous levels submitted
   const requestedLevel = isLevelFilePath(cleanPath);
@@ -828,11 +909,12 @@ async function handleRequest(req, res) {
 
   // Serve non-gated static files and HTML shells immediately from RAM with zero DB wait
   const reqLevelNum = isLevelFilePath(pathname);
-  if (req.method === 'GET' && !pathname.startsWith('/api/') && reqLevelNum === 0) {
+  const isFinalRoute = /^\/final-chapter(\.html|\/)?$/i.test(pathname);
+  if (req.method === 'GET' && !pathname.startsWith('/api/') && reqLevelNum === 0 && !isFinalRoute) {
     return serveStatic(req, res, pathname);
   }
 
-  if (reqLevelNum > 0) {
+  if (reqLevelNum > 0 || isFinalRoute) {
     const tok = (IS_VERCEL && db.mode === 'supabase') ? verifyToken(parseCookies(req).ergons_inv) : null;
     await Promise.all([
       syncEventStateFast(false),
@@ -871,15 +953,19 @@ async function handleRequest(req, res) {
               questions: extractLevelQuestions(lvl)
             }))
         : [];
+      const completed = Boolean(sess && isParticipantCompleted(sess.profile));
+      const finalState = completed ? await getFinalState(sess.profile.investigationId) : null;
+      const surpriseStatus = finalState ? buildSurpriseStatusPayload(finalState) : null;
 
       return sendJson(res, 200, {
+        eventId: EVENT_ID,
         eventState: store.eventState,
         updatedAt: store.updatedAt,
         deadline: CASE_DEADLINE,
         serverless: IS_VERCEL,
         serverTime: new Date().toISOString(),
         levelsMeta,
-        participant: sess && store.eventState !== 'closed'
+        participant: sess && (store.eventState !== 'closed' || completed)
           ? {
               investigationId: sess.profile.investigationId,
               name: sess.profile.name,
@@ -888,7 +974,9 @@ async function handleRequest(req, res) {
               college: sess.profile.college,
               nameReady: sess.nameReady,
               unlockedLevel: sess.profile.unlockedLevel || 1,
-              completedLevels: Array.isArray(sess.profile.completedLevels) ? sess.profile.completedLevels : []
+              completedLevels: Array.isArray(sess.profile.completedLevels) ? sess.profile.completedLevels : [],
+              completed,
+              surpriseStatus
             }
           : null
       });
@@ -1235,6 +1323,12 @@ async function handleRequest(req, res) {
         submittedAt: new Date().toISOString()
       };
 
+      const lvlStr = String(lvlNum);
+      const beforeSubs = store.submissions.length;
+      store.submissions = store.submissions.filter(
+        (s) => !(String(s.investigationId || '').toUpperCase() === p.investigationId && String(s.level) === lvlStr)
+      );
+      const replacedExisting = store.submissions.length < beforeSubs;
       store.submissions.push(entry);
 
       if (!Array.isArray(p.completedLevels)) p.completedLevels = [];
@@ -1261,8 +1355,231 @@ async function handleRequest(req, res) {
         ok: true,
         id: entry.id,
         submittedAt: entry.submittedAt,
+        replacedExisting,
         unlockedLevel: p.unlockedLevel,
-        completedLevels: p.completedLevels
+        completedLevels: p.completedLevels,
+        eventCompleted: isParticipantCompleted(p)
+      });
+    }
+
+    // Final Chapter: Record surprise modal opened
+    if (req.method === 'POST' && pathname === '/api/surprise/open') {
+      const tok = (IS_VERCEL && db.mode === 'supabase') ? verifyToken(parseCookies(req).ergons_inv) : null;
+      if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
+      const sess = getParticipantSession(req);
+      if (!sess) {
+        return sendJson(res, 401, { ok: false, error: 'Investigation session not verified.' });
+      }
+      if (!isParticipantCompleted(sess.profile)) {
+        return sendJson(res, 403, { ok: false, error: 'Complete all 5 levels before unlocking the Final Chapter.' });
+      }
+      const invId = sess.profile.investigationId;
+      const existingState = await getFinalState(invId);
+      const now = new Date().toISOString();
+      const record = {
+        participantId: invId,
+        eventId: EVENT_ID,
+        openedAt: (existingState.surprise && existingState.surprise.openedAt) || now,
+        completedAt: (existingState.surprise && existingState.surprise.completedAt) || null
+      };
+      const dbRes = await db.upsertSurprise(record);
+      if (dbRes && !dbRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Could not save surprise state: ' + dbRes.error });
+      }
+      store.surprises[invId] = record;
+      flushStoreAsync();
+      return sendJson(res, 200, {
+        ok: true,
+        participantId: invId,
+        participantName: sess.profile.name,
+        surprise: record,
+        feedback: existingState.feedback || null,
+        certificate: existingState.certificate || null
+      });
+    }
+
+    // Final Chapter: Record final screen / appreciation journey completed
+    if (req.method === 'POST' && pathname === '/api/surprise/complete') {
+      const tok = (IS_VERCEL && db.mode === 'supabase') ? verifyToken(parseCookies(req).ergons_inv) : null;
+      if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
+      const sess = getParticipantSession(req);
+      if (!sess) {
+        return sendJson(res, 401, { ok: false, error: 'Investigation session not verified.' });
+      }
+      if (!isParticipantCompleted(sess.profile)) {
+        return sendJson(res, 403, { ok: false, error: 'Complete all 5 levels first.' });
+      }
+      const invId = sess.profile.investigationId;
+      const existingState = await getFinalState(invId);
+      const now = new Date().toISOString();
+      const record = {
+        participantId: invId,
+        eventId: EVENT_ID,
+        openedAt: (existingState.surprise && existingState.surprise.openedAt) || now,
+        completedAt: (existingState.surprise && existingState.surprise.completedAt) || now
+      };
+      const dbRes = await db.upsertSurprise(record);
+      if (dbRes && !dbRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Could not save final completion state: ' + dbRes.error });
+      }
+      store.surprises[invId] = record;
+      flushStoreAsync();
+      return sendJson(res, 200, {
+        ok: true,
+        participantId: invId,
+        participantName: sess.profile.name,
+        surprise: record,
+        feedback: existingState.feedback || null,
+        certificate: existingState.certificate || null
+      });
+    }
+
+    // Final Chapter: Submit Feedback (1 submission per participant per event)
+    if (req.method === 'POST' && pathname === '/api/feedback') {
+      const tok = (IS_VERCEL && db.mode === 'supabase') ? verifyToken(parseCookies(req).ergons_inv) : null;
+      if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
+      const sess = getParticipantSession(req);
+      if (!sess) {
+        return sendJson(res, 401, { ok: false, error: 'Investigation session not verified.' });
+      }
+      if (!isParticipantCompleted(sess.profile)) {
+        return sendJson(res, 403, { ok: false, error: 'Complete all 5 levels before submitting event feedback.' });
+      }
+      const invId = sess.profile.investigationId;
+      const existingState = await getFinalState(invId);
+      if (existingState.feedback) {
+        return sendJson(res, 409, { ok: false, error: 'Your feedback has already been recorded for this event.' });
+      }
+
+      const body = await readJsonBody(req);
+      const rating = Number(body.rating);
+      const difficulty = String(body.difficulty || '').trim();
+      const enjoyed = String(body.enjoyed || '').trim();
+      const improvement = String(body.improvement || '').trim().slice(0, 2000);
+      const comments = String(body.comments || '').trim().slice(0, 2000);
+
+      const allowedDifficulty = ['Too Easy', 'Just Right', 'Challenging', 'Too Difficult'];
+      const allowedEnjoyed = [
+        'Mystery and investigation concept',
+        'Finding clues',
+        'Research and problem-solving',
+        'Multiple levels',
+        'Overall experience'
+      ];
+
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        return sendJson(res, 400, { ok: false, error: 'Please choose an overall experience rating from 1 to 5 stars.' });
+      }
+      if (!allowedDifficulty.includes(difficulty)) {
+        return sendJson(res, 400, { ok: false, error: 'Please select how you would rate the difficulty.' });
+      }
+      if (!allowedEnjoyed.includes(enjoyed)) {
+        return sendJson(res, 400, { ok: false, error: 'Please select what you enjoyed most.' });
+      }
+
+      const record = {
+        id: 'fb_' + crypto.randomBytes(6).toString('hex'),
+        participantId: invId,
+        eventId: EVENT_ID,
+        rating,
+        difficulty,
+        enjoyed,
+        improvement,
+        comments,
+        submittedAt: new Date().toISOString()
+      };
+
+      const dbRes = await db.insertFeedback(record);
+      if (dbRes && dbRes.duplicate) {
+        return sendJson(res, 409, { ok: false, error: 'Your feedback has already been recorded for this event.' });
+      }
+      if (dbRes && !dbRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Could not save feedback: ' + dbRes.error });
+      }
+
+      store.feedbacks[invId] = record;
+      flushStoreAsync();
+      broadcastAdminSnapshot();
+      return sendJson(res, 200, { ok: true, feedback: record });
+    }
+
+    // Final Chapter: Unlock or Retrieve Unique Certificate of Participation
+    if (req.method === 'POST' && pathname === '/api/certificate/unlock') {
+      const tok = (IS_VERCEL && db.mode === 'supabase') ? verifyToken(parseCookies(req).ergons_inv) : null;
+      if (tok && tok.invId) await ensureFreshParticipant(tok.invId, false);
+      const sess = getParticipantSession(req);
+      if (!sess) {
+        return sendJson(res, 401, { ok: false, error: 'Investigation session not verified.' });
+      }
+      if (!isParticipantCompleted(sess.profile)) {
+        return sendJson(res, 403, { ok: false, error: 'Cannot generate certificate: all 5 levels must be completed and verified first.' });
+      }
+
+      const invId = sess.profile.investigationId;
+      const existingState = await getFinalState(invId);
+      if (existingState.certificate) {
+        return sendJson(res, 200, { ok: true, certificate: existingState.certificate, existing: true });
+      }
+
+      const certRecord = {
+        certificateId: 'ERG-CERT-' + crypto.randomBytes(4).toString('hex').toUpperCase(),
+        participantId: invId,
+        eventId: EVENT_ID,
+        participantName: sess.profile.name,
+        issueDate: new Date().toISOString(),
+        verificationStatus: 'VERIFIED'
+      };
+
+      const dbRes = await db.insertCertificate(certRecord);
+      if (dbRes && dbRes.duplicate) {
+        const refetched = await getFinalState(invId);
+        if (refetched.certificate) {
+          return sendJson(res, 200, { ok: true, certificate: refetched.certificate, existing: true });
+        }
+        return sendJson(res, 409, { ok: false, error: 'Certificate already issued for this Investigation ID.' });
+      }
+      if (dbRes && !dbRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Could not issue certificate: ' + dbRes.error });
+      }
+
+      store.certificates[invId] = certRecord;
+      flushStoreAsync();
+      broadcastAdminSnapshot();
+      return sendJson(res, 200, { ok: true, certificate: certRecord, existing: false });
+    }
+
+    // Public: Verify Certificate Authenticity by Certificate ID (no private PII exposed)
+    if (req.method === 'GET' && pathname === '/api/verify-certificate') {
+      await ensureDbConnected();
+      const rawId = String(parsedUrl.searchParams.get('id') || '').trim().toUpperCase().slice(0, 48);
+      if (!rawId) {
+        return sendJson(res, 400, { ok: false, valid: false, error: 'Certificate ID is required.' });
+      }
+
+      let found = Object.values(store.certificates || {}).find(
+        (c) => String(c.certificateId || '').toUpperCase() === rawId
+      ) || null;
+      if (!found && db.mode === 'supabase') {
+        found = await db.fetchCertificateById(rawId);
+        if (found && found.participantId) {
+          store.certificates[found.participantId] = found;
+        }
+      }
+      if (!found) {
+        return sendJson(res, 404, { ok: false, valid: false, error: 'No verified certificate matches ID ' + rawId + '.' });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        valid: String(found.verificationStatus || 'VERIFIED').toUpperCase() === 'VERIFIED',
+        certificate: {
+          certificateId: found.certificateId,
+          participantName: found.participantName,
+          eventId: found.eventId,
+          eventName: 'The Ergons Files — An Online Mystery & Investigation Challenge',
+          organizer: 'Ergons Community',
+          issueDate: found.issueDate,
+          verificationStatus: found.verificationStatus || 'VERIFIED'
+        }
       });
     }
 
@@ -1547,16 +1864,20 @@ async function handleRequest(req, res) {
         completedLevels: []
       });
 
-      const [pRes, sRes] = await Promise.all([
+      const [pRes, sRes, fRes] = await Promise.all([
         db.upsertParticipant(resetProfile),
-        db.deleteSubmissionsForParticipant(id)
+        db.deleteSubmissionsForParticipant(id),
+        db.deleteFinalExperienceForParticipant(id, EVENT_ID)
       ]);
-      if ((pRes && !pRes.ok) || (sRes && !sRes.ok)) {
-        const err = (pRes && pRes.error) || (sRes && sRes.error) || 'Database error';
+      if ((pRes && !pRes.ok) || (sRes && !sRes.ok) || (fRes && !fRes.ok)) {
+        const err = (pRes && pRes.error) || (sRes && sRes.error) || (fRes && fRes.error) || 'Database error';
         return sendJson(res, 502, { ok: false, error: 'Could not reset session in Supabase: ' + err });
       }
 
       store.participants[id] = resetProfile;
+      delete store.surprises[id];
+      delete store.feedbacks[id];
+      delete store.certificates[id];
       const beforeSubs = store.submissions.length;
       store.submissions = store.submissions.filter(
         (s) => String(s.investigationId || '').toUpperCase() !== id

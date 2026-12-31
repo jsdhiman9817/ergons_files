@@ -606,18 +606,33 @@ class ErgonsDB {
   async insertSubmission(s) {
     if (this.mode !== 'supabase' || !s) return { ok: true, local: true };
     try {
+      const invId = String(s.investigationId || '').trim().toUpperCase();
+      const lvlStr = String(s.level || '').trim();
+      if (invId && lvlStr) {
+        const delRes = await this.request(
+          `submissions?investigation_id=eq.${encodeURIComponent(invId)}&level=eq.${encodeURIComponent(lvlStr)}`,
+          {
+            method: 'DELETE',
+            headers: this.headers({ Prefer: 'return=minimal' })
+          }
+        );
+        if (!delRes.ok) {
+          const delErr = this.errMsg(delRes, 'HTTP ' + delRes.status);
+          console.error('[DB] delete prior level submission failed:', delErr);
+        }
+      }
       const res = await this.request('submissions', {
         method: 'POST',
         headers: this.headers({ Prefer: 'return=minimal' }),
         body: JSON.stringify([{
           id: s.id,
           vid: s.vid || '',
-          investigation_id: s.investigationId || '',
+          investigation_id: invId,
           name: s.name,
           email: s.email,
           mobile: s.mobile || '',
           college: s.college || '',
-          level: String(s.level),
+          level: lvlStr,
           answers: s.answers || [],
           submitted_at: s.submittedAt
         }])
@@ -670,6 +685,176 @@ class ErgonsDB {
     } catch (e) {
       console.error('[DB] deleteSubmissionsForParticipant error:', e.message);
       return { ok: false, error: e.message };
+    }
+  }
+
+  isMissingTableErr(res) {
+    const msg = this.errMsg(res, '');
+    return res && (res.status === 404 || msg.includes('PGRST205') || msg.includes('Could not find the table'));
+  }
+
+  async fetchFinalExperienceState(participantId, eventId) {
+    if (this.mode !== 'supabase' || !participantId) return null;
+    try {
+      const pid = encodeURIComponent(participantId);
+      const eid = encodeURIComponent(eventId);
+      const [sRes, fRes, cRes] = await Promise.all([
+        this.request(`surprises?participant_id=eq.${pid}&event_id=eq.${eid}&select=*&limit=1`),
+        this.request(`feedback?participant_id=eq.${pid}&event_id=eq.${eid}&select=*&limit=1`),
+        this.request(`certificates?participant_id=eq.${pid}&event_id=eq.${eid}&select=*&limit=1`)
+      ]);
+      const missingTable = [sRes, fRes, cRes].some((r) => !r.ok && this.isMissingTableErr(r));
+      if (missingTable) return null;
+      return {
+        surprise: (sRes.ok && Array.isArray(sRes.data) && sRes.data[0]) ? {
+          participantId: sRes.data[0].participant_id,
+          eventId: sRes.data[0].event_id,
+          openedAt: sRes.data[0].opened_at,
+          completedAt: sRes.data[0].completed_at || null
+        } : null,
+        feedback: (fRes.ok && Array.isArray(fRes.data) && fRes.data[0]) ? {
+          id: fRes.data[0].id,
+          participantId: fRes.data[0].participant_id,
+          eventId: fRes.data[0].event_id,
+          rating: fRes.data[0].rating,
+          difficulty: fRes.data[0].difficulty,
+          enjoyed: fRes.data[0].enjoyed,
+          improvement: fRes.data[0].improvement || '',
+          comments: fRes.data[0].comments || '',
+          submittedAt: fRes.data[0].submitted_at
+        } : null,
+        certificate: (cRes.ok && Array.isArray(cRes.data) && cRes.data[0]) ? {
+          certificateId: cRes.data[0].certificate_id,
+          participantId: cRes.data[0].participant_id,
+          eventId: cRes.data[0].event_id,
+          participantName: cRes.data[0].participant_name,
+          issueDate: cRes.data[0].issue_date,
+          verificationStatus: cRes.data[0].verification_status || 'VALID'
+        } : null
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async upsertSurprise(rec) {
+    if (this.mode !== 'supabase' || !rec) return { ok: true, local: true };
+    try {
+      const res = await this.request('surprises?on_conflict=participant_id,event_id', {
+        method: 'POST',
+        headers: this.headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify([{
+          participant_id: rec.participantId,
+          event_id: rec.eventId,
+          opened_at: rec.openedAt,
+          completed_at: rec.completedAt || null
+        }])
+      });
+      if (!res.ok) {
+        if (this.isMissingTableErr(res)) return { ok: true, localFallback: true };
+        return { ok: false, error: this.errMsg(res, 'HTTP ' + res.status) };
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+
+  async insertFeedback(rec) {
+    if (this.mode !== 'supabase' || !rec) return { ok: true, local: true };
+    try {
+      const res = await this.request('feedback', {
+        method: 'POST',
+        headers: this.headers({ Prefer: 'return=minimal' }),
+        body: JSON.stringify([{
+          id: rec.id,
+          participant_id: rec.participantId,
+          event_id: rec.eventId,
+          rating: rec.rating,
+          difficulty: rec.difficulty,
+          enjoyed: rec.enjoyed,
+          improvement: rec.improvement || '',
+          comments: rec.comments || '',
+          submitted_at: rec.submittedAt
+        }])
+      });
+      if (!res.ok) {
+        if (this.isMissingTableErr(res)) return { ok: true, localFallback: true };
+        const msg = this.errMsg(res, 'HTTP ' + res.status);
+        if (res.status === 409 || msg.includes('duplicate key')) {
+          return { ok: false, duplicate: true, error: 'Feedback already submitted.' };
+        }
+        return { ok: false, error: msg };
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+
+  async insertCertificate(rec) {
+    if (this.mode !== 'supabase' || !rec) return { ok: true, local: true };
+    try {
+      const res = await this.request('certificates', {
+        method: 'POST',
+        headers: this.headers({ Prefer: 'return=minimal' }),
+        body: JSON.stringify([{
+          certificate_id: rec.certificateId,
+          participant_id: rec.participantId,
+          event_id: rec.eventId,
+          participant_name: rec.participantName,
+          issue_date: rec.issueDate,
+          verification_status: rec.verificationStatus || 'VALID'
+        }])
+      });
+      if (!res.ok) {
+        if (this.isMissingTableErr(res)) return { ok: true, localFallback: true };
+        const msg = this.errMsg(res, 'HTTP ' + res.status);
+        if (res.status === 409 || msg.includes('duplicate key')) {
+          return { ok: false, duplicate: true, error: 'Certificate already issued.' };
+        }
+        return { ok: false, error: msg };
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+
+  async fetchCertificateById(certId) {
+    if (this.mode !== 'supabase' || !certId) return null;
+    try {
+      const res = await this.request(
+        `certificates?certificate_id=eq.${encodeURIComponent(certId)}&select=certificate_id,participant_id,event_id,participant_name,issue_date,verification_status&limit=1`
+      );
+      if (res.ok && Array.isArray(res.data) && res.data[0]) {
+        const row = res.data[0];
+        return {
+          certificateId: row.certificate_id,
+          participantId: row.participant_id,
+          eventId: row.event_id,
+          participantName: row.participant_name,
+          issueDate: row.issue_date,
+          verificationStatus: row.verification_status || 'VALID'
+        };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async deleteFinalExperienceForParticipant(participantId, eventId) {
+    if (this.mode !== 'supabase' || !participantId) return { ok: true, local: true };
+    const pid = encodeURIComponent(participantId);
+    const eid = encodeURIComponent(eventId);
+    try {
+      await Promise.all([
+        this.request(`surprises?participant_id=eq.${pid}&event_id=eq.${eid}`, { method: 'DELETE', headers: this.headers({ Prefer: 'return=minimal' }) }),
+        this.request(`feedback?participant_id=eq.${pid}&event_id=eq.${eid}`, { method: 'DELETE', headers: this.headers({ Prefer: 'return=minimal' }) }),
+        this.request(`certificates?participant_id=eq.${pid}&event_id=eq.${eid}`, { method: 'DELETE', headers: this.headers({ Prefer: 'return=minimal' }) })
+      ]);
+      return { ok: true };
+    } catch (e) {
+      return { ok: true };
     }
   }
 }

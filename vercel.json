@@ -5,12 +5,12 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 30,
-      "includeFiles": "{index.html,level.html,admin.html,app.js,admin.js,audio.js,guard.js,textures.js,styles.css,admin.css,server.js,db.js,levels-seed.js,assets/**}"
+      "includeFiles": "{index.html,level.html,admin.html,final-chapter.html,verify.html,app.js,admin.js,audio.js,guard.js,textures.js,final-chapter.js,surprise.js,qr.js,cert-pdf.js,verify.js,styles.css,admin.css,final-chapter.css,server.js,db.js,levels-seed.js,assets/**}"
     }
   },
   "routes": [
     {
-      "src": "^/(styles\\.css|admin\\.css|app\\.js|admin\\.js|audio\\.js|guard\\.js|textures\\.js|assets/ergons-logo\\.png)$",
+      "src": "^/(styles\\.css|admin\\.css|final-chapter\\.css|app\\.js|admin\\.js|audio\\.js|guard\\.js|textures\\.js|final-chapter\\.js|surprise\\.js|qr\\.js|cert-pdf\\.js|verify\\.js|assets/ergons-logo\\.png)$",
       "headers": {
         "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
         "X-Content-Type-Options": "nosniff",
@@ -20,7 +20,7 @@
       "continue": true
     },
     {
-      "src": "^/(?!(styles\\.css|admin\\.css|app\\.js|admin\\.js|audio\\.js|guard\\.js|textures\\.js|assets/ergons-logo\\.png)$).*",
+      "src": "^/(?!(styles\\.css|admin\\.css|final-chapter\\.css|app\\.js|admin\\.js|audio\\.js|guard\\.js|textures\\.js|final-chapter\\.js|surprise\\.js|qr\\.js|cert-pdf\\.js|verify\\.js|assets/ergons-logo\\.png)$).*",
       "dest": "/api/index.js"
     },
     {
